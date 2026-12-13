@@ -42,6 +42,17 @@ CREATE TABLE IF NOT EXISTS reports (
     created_at         INTEGER NOT NULL,
     UNIQUE (comment_id, reporter_client_id)
 );
+
+CREATE TABLE IF NOT EXISTS thread_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id  TEXT    NOT NULL,
+    type       TEXT    NOT NULL,
+    comment_id INTEGER,
+    payload    TEXT    NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_thread ON thread_events (thread_id, id);
 """
 
 
@@ -59,7 +70,8 @@ def connect(path: str) -> sqlite3.Connection:
 
 @contextmanager
 def transaction(conn: sqlite3.Connection):
-    """Run a block atomically: every statement inside commits together or not at all."""
+    """Run a block atomically. Comment changes and their events are always
+    written inside one of these, so an event can never be lost or orphaned."""
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn

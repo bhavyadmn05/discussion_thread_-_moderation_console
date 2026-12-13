@@ -1,5 +1,6 @@
-"""Data access. All SQL lives here, so every rule about comment state can be
-reviewed in one place."""
+"""Data access. Every function that changes a comment also writes the matching
+thread_events row in the same transaction, and returns those events so the
+caller can publish them to live viewers after commit."""
 
 import base64
 import json
@@ -94,6 +95,49 @@ def decode_cursor(cursor: str) -> tuple[int, int]:
         raise ValueError("invalid cursor") from exc
 
 
+# ---------------------------------------------------------------- events
+
+
+def _record_event(conn, thread_id: str, type_: str, comment_id: int | None, data: dict) -> dict:
+    created_at = now_us()
+    cur = conn.execute(
+        "INSERT INTO thread_events (thread_id, type, comment_id, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+        (thread_id, type_, comment_id, json.dumps(data), created_at),
+    )
+    return {
+        "id": cur.lastrowid,
+        "type": type_,
+        "thread_id": thread_id,
+        "comment_id": comment_id,
+        "data": data,
+        "created_at": created_at,
+    }
+
+
+def _event_from_row(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "type": row["type"],
+        "thread_id": row["thread_id"],
+        "comment_id": row["comment_id"],
+        "data": json.loads(row["payload"]),
+        "created_at": row["created_at"],
+    }
+
+
+def latest_event_id(conn, thread_id: str) -> int:
+    row = conn.execute("SELECT MAX(id) FROM thread_events WHERE thread_id = ?", (thread_id,)).fetchone()
+    return row[0] or 0
+
+
+def events_since(conn, thread_id: str, since: int, limit: int) -> list[dict]:
+    rows = conn.execute(
+        "SELECT * FROM thread_events WHERE thread_id = ? AND id > ? ORDER BY id LIMIT ?",
+        (thread_id, since, limit),
+    ).fetchall()
+    return [_event_from_row(r) for r in rows]
+
+
 # ---------------------------------------------------------------- comments
 
 
@@ -133,7 +177,9 @@ def create_comment(conn, thread_id: str, parent_id: int | None, client_id: str, 
                VALUES (?, ?, ?, ?, ?, ?)""",
             (thread_id, parent_id, author_name, client_id, body, now_us()),
         )
-    return get_comment(conn, cur.lastrowid)
+        row = get_comment(conn, cur.lastrowid)
+        events = [_record_event(conn, thread_id, "comment_created", row["id"], public_view(row))]
+    return row, events
 
 
 def pending_ai_ids(conn) -> list[int]:
@@ -167,6 +213,8 @@ def add_report(conn, comment_id: int, client_id: str, reason: str):
         # A new report reopens the queue item even after an earlier approval:
         # someone new is objecting, so a moderator should look again.
         _open_queue(conn, comment_id)
+        events = [_record_event(conn, row["thread_id"], "queue_changed", comment_id, {"reason": "report"})]
+    return events
 
 
 def _reports_for(conn, comment_ids: list[int]) -> dict[int, list[dict]]:
@@ -211,7 +259,12 @@ def moderate(conn, comment_id: int, action: str):
                WHERE id = ?""",
             (new_status, "approved" if action == "approve" else "removed", now_us(), comment_id),
         )
-    return get_comment(conn, comment_id)
+        row = get_comment(conn, comment_id)
+        events = [
+            _record_event(conn, row["thread_id"], "comment_updated", comment_id, public_view(row)),
+            _record_event(conn, row["thread_id"], "queue_changed", comment_id, {"reason": action}),
+        ]
+    return row, events
 
 
 # ---------------------------------------------------------------- AI result
@@ -228,8 +281,10 @@ def apply_ai_result(conn, comment_id: int, result: AIResult | None, threshold: f
     with transaction(conn):
         row = get_comment(conn, comment_id)
         if row is None:
-            return
+            return []
+        thread_id = row["thread_id"]
         human_decided = row["moderation_action"] is not None
+        events = []
 
         if result is None:
             conn.execute(
@@ -238,7 +293,8 @@ def apply_ai_result(conn, comment_id: int, result: AIResult | None, threshold: f
             )
             if not human_decided and row["status"] != REMOVED:
                 _open_queue(conn, comment_id)
-            return
+                events.append(_record_event(conn, thread_id, "queue_changed", comment_id, {"reason": "ai_unchecked"}))
+            return events
 
         flagged = result.score >= threshold
         conn.execute(
@@ -258,3 +314,7 @@ def apply_ai_result(conn, comment_id: int, result: AIResult | None, threshold: f
         if flagged and not human_decided and row["status"] == VISIBLE:
             conn.execute("UPDATE comments SET status = ? WHERE id = ?", (PENDING_REVIEW, comment_id))
             _open_queue(conn, comment_id)
+            row = get_comment(conn, comment_id)
+            events.append(_record_event(conn, thread_id, "comment_updated", comment_id, public_view(row)))
+            events.append(_record_event(conn, thread_id, "queue_changed", comment_id, {"reason": "ai_flag"}))
+    return events

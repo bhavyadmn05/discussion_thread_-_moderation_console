@@ -198,6 +198,9 @@ def _register_routes(app: FastAPI) -> None:
         item carries a preview of its first `preview` replies; anything deeper
         is fetched on demand with "load more replies"."""
         conn = app.state.conn
+        # Read the event ID first, in the same synchronous step as the page:
+        # the client opens its WebSocket from here and misses nothing.
+        last_event_id = store.latest_event_id(conn, thread_id)
         try:
             rows, next_cursor = store.list_page(conn, thread_id, parent_id, cursor, limit)
         except ValueError:
@@ -211,7 +214,7 @@ def _register_routes(app: FastAPI) -> None:
             else:
                 item["replies"] = {"items": [], "next_cursor": None}
             items.append(item)
-        return {"items": items, "next_cursor": next_cursor}
+        return {"items": items, "next_cursor": next_cursor, "last_event_id": last_event_id}
 
     @app.post("/api/threads/{thread_id}/comments", status_code=201)
     async def post_comment(
@@ -226,7 +229,7 @@ def _register_routes(app: FastAPI) -> None:
         if wait:
             raise _too_fast(wait, "posting")
         try:
-            row = store.create_comment(
+            row, _ = store.create_comment(
                 app.state.conn, thread_id, body.parent_id, client_id, body.author_name or "Anonymous", body.body
             )
         except store.NotFound as exc:
@@ -261,7 +264,7 @@ def _register_routes(app: FastAPI) -> None:
         if action not in ("approve", "remove"):
             raise HTTPException(404, "unknown action")
         try:
-            row = store.moderate(app.state.conn, comment_id, action)
+            row, _ = store.moderate(app.state.conn, comment_id, action)
         except store.NotFound as exc:
             raise HTTPException(404, str(exc))
         except store.Conflict as exc:
