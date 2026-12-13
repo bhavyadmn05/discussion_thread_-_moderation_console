@@ -309,34 +309,22 @@ cd backend && pytest
 cd frontend && npm test
 ```
 
-The same commands run on every push through `.github/workflows/tests.yml`.
+The 31 backend tests (pytest) use a temporary database and a fake AI checker (`tests/conftest.py: FakeChecker`), so they need no key or network. They cover nesting and pagination, both rate limits, removal and reports, the AI flag and failure paths, live replay after a reconnect or restart, and the seed script. The 8 frontend tests (Vitest) cover the thread state reducer in `threadState.js`. Both suites run on every push through `.github/workflows/tests.yml`.
 
-**Backend (31 tests, pytest).** Each test uses a temporary database and a fake AI checker (`tests/conftest.py: FakeChecker`), so no API key or network is needed. The files cover:
-
-- `test_comments.py`: posting and replying 8 levels deep, input validation, unknown parents, and pagination with no gaps or duplicates while new comments arrive
-- `test_rate_limit.py`: the 429 and `Retry-After` response, a burst of 10 parallel posts of which exactly 5 succeed, per-client and per-IP limits, failed posts not counting, the sliding window with a fake clock, and `X-Forwarded-For` handling
-- `test_moderation.py`: moderator-only endpoints, removal placeholders with replies kept, report de-duplication, one queue entry per comment, AI flag, AI failure and a late AI result not overriding a moderator
-- `test_live_updates.py`: live delivery of comments and moderation actions, replay after a reconnect and after a restart, `resync` when too far behind, and thread isolation
-- `test_seed.py`: the sample data script
-
-**Frontend (8 tests, Vitest).** `threadState.test.js` covers the reducer: reply previews, no duplicate comments when pages overlap, live comments held back while older pages are unloaded, your own post shown at once, a reply counted once when it arrives twice, and moderation updates applied in place.
-
-**Checked by hand.** I used two browser windows to check live updates, the review queue, the `[removed]` marker, the rate-limit countdown, a backend restart and a phone-sized layout. I also tested the real Gemini integration with a normal opinion, rude but fair criticism, link spam, abuse and a prompt-injection attempt. The results are in section 4 of DECISIONS.md.
+I also checked live updates, the review queue, a backend restart and the real Gemini integration by hand. The Gemini results are in section 4 of DECISIONS.md.
 
 ---
 
-## 7. Setup and handover
+## 7. Known limits
 
-Setup steps are in [README.md](README.md), and every setting with its default is in `backend/.env.example`. The database is a SQLite file created automatically on first start. To start fresh, stop the backend and delete it. The Gemini key is read only by `config.py: Settings` and sent only to Google in the `x-goog-api-key` header. It never reaches the browser, and `.env` is git-ignored.
-
-### Simplified or not production-ready
+Setup is in [README.md](README.md) and the settings are in `backend/.env.example`.
 
 | Part | Status |
 | --- | --- |
 | Role switch (`X-Role` header) | Simplified on purpose. It is not security, and anyone can switch. Real auth would replace `main.py: require_moderator()` |
-| `HeuristicChecker` | A stand-in used only when no Gemini key is set. It applies keyword and link-count rules and is not real moderation |
-| Client ID in `localStorage` | Simplified identity that is easy to reset, which is why the IP limit exists |
-| In-memory rate limits and live hub | Single process only. Running several servers would need Redis or similar. Rate limits reset on restart |
-| SQLite | Fine for one server and modest traffic. Move to Postgres for scale |
+| `HeuristicChecker` | A stand-in used only when no Gemini key is set. It is not real moderation |
+| Client ID in `localStorage` | Easy to reset, which is why the IP limit exists |
+| In-memory rate limits and live hub | Single process only. Running several servers would need Redis or similar |
+| SQLite | Fine for one server and modest traffic |
 | `thread_events` growth and removed-text retention | There is no cleanup or hard-delete path |
 | Frontend tests | They cover the state reducer only. The components were checked by hand |
