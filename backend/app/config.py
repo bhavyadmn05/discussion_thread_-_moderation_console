@@ -37,6 +37,10 @@ class Settings:
     # spoof X-Forwarded-For and dodge the IP limit.
     trust_proxy: bool = field(default_factory=lambda: _env("TRUST_PROXY", "false").lower() == "true")
 
+    # Fill an empty "general" thread with sample comments at startup (for demos
+    # on hosts without a shell). Does nothing if the thread already has comments.
+    seed_on_start: bool = field(default_factory=lambda: _env("SEED_ON_START", "false").lower() == "true")
+
     cors_origins: list[str] = field(
         default_factory=lambda: [o.strip() for o in _env("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
     )

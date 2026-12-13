@@ -61,6 +61,8 @@ def create_app(settings: Settings | None = None, checker=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        if settings.seed_on_start:
+            _seed_if_empty(settings.db_path)
         app.state.conn = connect(settings.db_path)
         app.state.http = httpx.AsyncClient(timeout=settings.ai_timeout_seconds)
         if checker is not None:
@@ -104,6 +106,19 @@ def create_app(settings: Settings | None = None, checker=None) -> FastAPI:
     if FRONTEND_DIST.is_dir():  # serve the built frontend from the same origin in production
         app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
     return app
+
+
+def _seed_if_empty(db_path: str) -> None:
+    """Demo helper: add the sample comments once, never on top of real data."""
+    try:
+        import seed  # backend/seed.py; importable when the app runs from backend/
+    except ImportError:
+        log.warning("SEED_ON_START is set but seed.py was not found; skipping")
+        return
+    try:
+        seed.seed(db_path, "general")
+    except SystemExit:
+        pass  # the thread already has comments
 
 
 # ---------------------------------------------------------------- AI pipeline
