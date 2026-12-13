@@ -28,6 +28,14 @@ Going over returns `429` with a `Retry-After` header and `{message, retry_after}
 
 Cost: the counters live in the process. A restart resets them and two servers would not share them, which would mean moving to Redis. The limiter is one small class, so that swap is contained. Someone who rotates both IPs and client IDs gets past it, and stopping that needs accounts.
 
+## 4. AI check and flagging
+
+**What it returns.** The app calls `gemini-3.5-flash-lite` for two scores from 0 to 1, `spam` and `abuse`, plus category labels and a one-line reason. The comment's score is the higher of the two. The prompt says strong opinions, disagreement and mild rudeness are not abuse. The comment is sent inside tags as data, with explicit instructions to ignore any instructions within it. This reduces the risk of prompt injection, although it cannot guarantee that every attempt is handled correctly. If Gemini's own safety filter refuses the text, that counts as a flag (score 1.0), not a failure.
+
+**Model and timeout.** The first model I configured, `gemini-3.8-flash`, was too slow for the 8-second timeout. Responses took roughly 11 to 56 seconds and some requests returned 503, so comments ended up `unchecked`. I switched to `gemini-3.5-flash-lite`, which answered in roughly 1 to 7 seconds, and raised the timeout to 12 seconds because 7 is close to 8. The model is set with `GEMINI_MODEL`.
+
+**Tested with a real key:** normal opinion 0.0, rude but fair criticism 0.1 (not flagged), link spam 1.0, abuse 0.95, and a prompt-injection attempt did not override the prompt. That is a handful of cases, not proof that every comment is classified correctly.
+
 ## 5. Smaller decisions
 
 - **Data model.** One `comments` table with a `parent_id` (an adjacency list), so replies nest to any depth. Each row holds its status, AI result and queue state. Reports have their own table with a unique constraint on (comment, reporter), so the database blocks duplicates and not only the UI. I did not use a materialised path or nested sets, because they speed up reading a whole subtree, which the app never does, and make inserts harder.

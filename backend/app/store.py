@@ -5,6 +5,7 @@ import base64
 import json
 import sqlite3
 import time
+from dataclasses import dataclass
 
 from .db import transaction
 
@@ -23,6 +24,14 @@ class NotFound(Exception):
 
 class Conflict(Exception):
     pass
+
+
+@dataclass
+class AIResult:
+    score: float  # 0..1, the highest of the category scores
+    categories: list[str]
+    reason: str
+    provider: str
 
 
 def now_us() -> int:
