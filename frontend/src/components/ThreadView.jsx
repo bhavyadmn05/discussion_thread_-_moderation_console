@@ -1,0 +1,84 @@
+import { useCallback, useEffect, useReducer, useState } from "react";
+import { api } from "../api.js";
+import Comment from "./Comment.jsx";
+import Composer from "./Composer.jsx";
+import { initialState, threadReducer } from "../state/threadState.js";
+
+export default function ThreadView({ threadId }) {
+  const [state, dispatch] = useReducer(threadReducer, initialState);
+  const [error, setError] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const loadFirstPage = useCallback(async () => {
+    setError("");
+    try {
+      const page = await api.listComments(threadId);
+      dispatch({ type: "reset", page });
+    } catch (err) {
+      setError(err.message);
+    }
+  }, [threadId]);
+
+  useEffect(() => {
+    loadFirstPage();
+  }, [loadFirstPage]);
+
+  const loadReplies = async (parentId, cursor) => {
+    const page = await api.listComments(threadId, { parentId, cursor, limit: 10 });
+    dispatch({ type: "page", parentId, page });
+  };
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const page = await api.listComments(threadId, { cursor: state.lists.root.cursor });
+      dispatch({ type: "page", parentId: null, page });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const ctx = {
+    state,
+    threadId,
+    loadReplies,
+    onPosted: (comment) => dispatch({ type: "created", comment, own: true }),
+  };
+
+  const root = state.lists.root;
+  return (
+    <section className="thread" aria-label="Discussion">
+      <Composer threadId={threadId} onPosted={ctx.onPosted} />
+
+      {error && !state.ready && (
+        <div className="empty">
+          <p>{error}</p>
+          <button className="btn" onClick={loadFirstPage}>
+            Try again
+          </button>
+        </div>
+      )}
+      {!state.ready && !error && <p className="empty">Loading comments…</p>}
+      {state.ready && root.ids.length === 0 && (
+        <p className="empty">No comments yet. Start the discussion above.</p>
+      )}
+
+      {state.ready && (
+        <ul className="comments">
+          {root.ids.map((id) => (
+            <Comment key={id} id={id} depth={0} ctx={ctx} />
+          ))}
+        </ul>
+      )}
+
+      {root?.cursor && (
+        <button className="btn load-more" onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? "Loading…" : "Load more comments"}
+        </button>
+      )}
+      {error && state.ready && <p className="form-error" role="alert">{error}</p>}
+    </section>
+  );
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import ThreadView from "./components/ThreadView.jsx";
 
 function threadFromHash() {
   const id = window.location.hash.replace(/^#\/?/, "").toLowerCase();
@@ -21,6 +22,10 @@ export default function App() {
           <h1>#{threadId}</h1>
         </div>
       </header>
+
+      <main>
+        <ThreadView key={threadId} threadId={threadId} />
+      </main>
     </div>
   );
 }

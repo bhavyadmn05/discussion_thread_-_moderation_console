@@ -37,9 +37,75 @@ button, input, textarea { font: inherit; color: inherit; }
 .title { display: flex; align-items: baseline; gap: 14px; }
 .title h1 { margin: 0; font-size: 1.9rem; letter-spacing: -0.01em; }
 
+/* ---------------------------------------------------------------- controls */
+
+.btn {
+  border: 1px solid var(--rail); background: var(--surface); border-radius: var(--radius-control);
+  padding: 7px 14px; cursor: pointer; font-size: 0.925rem;
+}
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.btn-quiet { border-color: transparent; background: none; color: var(--muted); }
+
+.link-btn { border: 0; background: none; padding: 2px 0; cursor: pointer; color: var(--muted); font-size: 0.875rem; }
+.link-btn:hover { color: var(--accent); text-decoration: underline; }
+
+.form-error { margin: 8px 0 0; font-size: 0.875rem; color: var(--danger); }
+
+/* ---------------------------------------------------------------- composer */
+
+.composer {
+  background: var(--surface); border: 1px solid var(--rail); border-radius: var(--radius-card);
+  padding: 12px; margin-bottom: 28px;
+}
+.composer textarea {
+  width: 100%; border: 0; resize: vertical; min-height: 3.2em; padding: 4px; background: none;
+}
+.composer textarea:focus-visible { outline: none; }
+.composer:focus-within { border-color: var(--accent); }
+.composer-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.name-input {
+  flex: 1 1 160px; min-width: 0; border: 1px solid transparent; border-radius: var(--radius-control);
+  padding: 6px 8px; background: var(--paper);
+}
+.counter { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.counter-low { color: var(--danger); }
+.composer-reply { margin: 10px 0 4px; padding: 8px; }
+
+/* ---------------------------------------------------------------- comments */
+
+.comments, .replies { list-style: none; margin: 0; padding: 0; }
+.comments > .comment + .comment { margin-top: 18px; }
+
+/* Replies hang off a rail. The rail is the thread: follow it up to the parent. */
+.replies { margin: 10px 0 0 18px; padding-left: 16px; border-left: 2px solid var(--rail); }
+.replies > .comment + .comment { margin-top: 10px; }
+.depth-6 .replies { margin-left: 0; padding-left: 12px; }  /* stop indenting, keep the rail */
+.comment-card:hover + .replies,
+.comment-card:focus-within + .replies { border-left-color: var(--accent); }
+
+.comment-card { background: var(--surface); border-radius: var(--radius-card); padding: 12px 16px; }
+.replies .comment-card { background: transparent; padding: 4px 0; border-radius: 0; }
+
+.comment-meta { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.author { font-weight: 700; }
+.comment-meta time { font-size: 0.825rem; color: var(--muted); }
+.comment-body { margin: 4px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
+.comment-actions { display: flex; gap: 16px; }
+
+.more-replies {
+  margin: 8px 0 0 18px; border: 0; background: none; padding: 2px 0; cursor: pointer;
+  color: var(--accent); font-weight: 700; font-size: 0.875rem;
+}
+.more-replies:hover { text-decoration: underline; }
+
+.load-more { display: block; margin: 24px auto 0; }
+.empty { text-align: center; color: var(--muted); padding: 32px 0; }
+
 @media (max-width: 560px) {
   .app { padding: 0 12px 48px; }
   .topbar { flex-direction: column; align-items: flex-start; }
+  .replies { margin-left: 6px; padding-left: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
