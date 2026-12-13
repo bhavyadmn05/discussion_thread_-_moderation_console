@@ -12,7 +12,7 @@ Other documents in this repository:
 
 - [PLAN.md](PLAN.md) is the plan I wrote before building.
 - [DECISIONS.md](DECISIONS.md) explains the design calls and their trade-offs. Start here if you want my reasoning.
-- [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) is a file-by-file technical tour.
+- [WALKTHROUGH.md](WALKTHROUGH.md) is a file-by-file technical tour.
 
 ## Quick start
 
