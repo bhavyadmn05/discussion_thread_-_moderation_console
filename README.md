@@ -1,5 +1,7 @@
 # Discussion Threads & Moderation Console
 
+[![tests](https://github.com/bhavyadmn05/discussion_thread_and_moderation_console/actions/workflows/tests.yml/badge.svg)](https://github.com/bhavyadmn05/discussion_thread_and_moderation_console/actions/workflows/tests.yml)
+
 A threaded discussion app. People post comments, reply at any depth and report bad content. Every new comment is checked by AI in the background, and moderators work through one review queue of reported and AI-flagged comments. Everything updates live, and a viewer who loses the connection or sees the server restart catches up on what they missed.
 
 - Backend: Python 3.11+, FastAPI, SQLite, WebSockets
