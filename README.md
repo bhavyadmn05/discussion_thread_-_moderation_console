@@ -14,3 +14,12 @@ All settings live in `backend/.env` (see `backend/.env.example`) and all are opt
 | ---------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------- |
 | `DB_PATH`                                      | `data.db`               | SQLite file path                                                             |
 | `CORS_ORIGINS`                                 | `http://localhost:5173` | Comma-separated browser origins allowed to call the API                      |
+
+## API
+
+Every request sends `X-Client-Id`, a random ID the browser keeps.
+
+| Method | Path                                                            | Notes                                                                                                                                          |
+| ------ | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/threads/{thread}/comments?parent_id&cursor&limit&preview` | One level of the tree. Returns `items`, `next_cursor` and `last_event_id`                                                                      |
+| POST   | `/api/threads/{thread}/comments`                                | Body `{body, parent_id?, author_name?}`. Returns 201, 404 for an unknown parent, 409 when the parent is removed or held |

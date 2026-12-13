@@ -1,0 +1,142 @@
+"""HTTP API for the discussion threads and moderation console."""
+
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
+
+from . import store
+from .config import Settings
+from .db import connect
+
+THREAD_ID_RE = re.compile(r"^[a-z0-9-]{1,64}$")
+CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+
+# ---------------------------------------------------------------- request bodies
+
+
+class NewComment(BaseModel):
+    body: str = Field(max_length=2000)
+    parent_id: int | None = None
+    author_name: str | None = Field(default=None, max_length=40)
+
+    @field_validator("body")
+    @classmethod
+    def body_not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("comment can't be empty")
+        return v
+
+    @field_validator("author_name")
+    @classmethod
+    def clean_name(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        return v or None
+
+
+# ---------------------------------------------------------------- app factory
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.conn = connect(settings.db_path)
+        try:
+            yield
+        finally:
+            app.state.conn.close()
+
+    app = FastAPI(title="Discussion Threads & Moderation Console", lifespan=lifespan)
+    app.state.settings = settings
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-Client-Id"],
+    )
+
+    _register_routes(app)
+
+    if FRONTEND_DIST.is_dir():  # serve the built frontend from the same origin in production
+        app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+    return app
+
+
+# ---------------------------------------------------------------- dependencies
+
+
+def client_id_header(x_client_id: str | None = Header(default=None)) -> str:
+    if not x_client_id or not CLIENT_ID_RE.match(x_client_id):
+        raise HTTPException(400, "missing or invalid X-Client-Id header")
+    return x_client_id
+
+
+def valid_thread(thread_id: str) -> str:
+    if not THREAD_ID_RE.match(thread_id):
+        raise HTTPException(400, "invalid thread id")
+    return thread_id
+
+
+# ---------------------------------------------------------------- routes
+
+
+def _register_routes(app: FastAPI) -> None:
+    @app.get("/api/health")
+    async def health():
+        return {"ok": True}
+
+    @app.get("/api/threads/{thread_id}/comments")
+    async def list_comments(
+        thread_id: str = Depends(valid_thread),
+        parent_id: int | None = None,
+        cursor: str | None = None,
+        limit: int = Query(10, ge=1, le=50),
+        preview: int = Query(3, ge=0, le=10),
+    ):
+        """A page of direct children of parent_id (top level if omitted). Each
+        item carries a preview of its first `preview` replies; anything deeper
+        is fetched on demand with "load more replies"."""
+        conn = app.state.conn
+        try:
+            rows, next_cursor = store.list_page(conn, thread_id, parent_id, cursor, limit)
+        except ValueError:
+            raise HTTPException(400, "invalid cursor")
+        items = []
+        for row in rows:
+            item = store.public_view(row)
+            if preview and row["reply_count"]:
+                replies, replies_cursor = store.list_page(conn, thread_id, row["id"], None, preview)
+                item["replies"] = {"items": [store.public_view(r) for r in replies], "next_cursor": replies_cursor}
+            else:
+                item["replies"] = {"items": [], "next_cursor": None}
+            items.append(item)
+        return {"items": items, "next_cursor": next_cursor}
+
+    @app.post("/api/threads/{thread_id}/comments", status_code=201)
+    async def post_comment(
+        body: NewComment,
+        thread_id: str = Depends(valid_thread),
+        client_id: str = Depends(client_id_header),
+    ):
+        try:
+            row = store.create_comment(
+                app.state.conn, thread_id, body.parent_id, client_id, body.author_name or "Anonymous", body.body
+            )
+        except store.NotFound as exc:
+            raise HTTPException(404, str(exc))
+        except store.Conflict as exc:
+            raise HTTPException(409, str(exc))
+        return store.public_view(row)
+
+
+app = create_app()
