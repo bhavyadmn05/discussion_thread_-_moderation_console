@@ -52,6 +52,11 @@ async function request(path, { method = "GET", body, moderator = false } = {}) {
   return data;
 }
 
+export function wsUrl(threadId, since) {
+  const base = API_BASE || window.location.origin;
+  return `${base.replace(/^http/, "ws")}/ws/threads/${threadId}?since=${since}`;
+}
+
 export const api = {
   listComments: (threadId, { parentId, cursor, limit = 10, preview = 3 } = {}) => {
     const q = new URLSearchParams({ limit, preview });

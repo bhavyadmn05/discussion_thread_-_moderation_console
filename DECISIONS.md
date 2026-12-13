@@ -28,6 +28,31 @@ Going over returns `429` with a `Retry-After` header and `{message, retry_after}
 
 Cost: the counters live in the process. A restart resets them and two servers would not share them, which would mean moving to Redis. The limiter is one small class, so that swap is contained. Someone who rotates both IPs and client IDs gets past it, and stopping that needs accounts.
 
+## 3. Live updates
+
+The server keeps one WebSocket per open thread and pushes `comment_created`, `comment_updated` (removal, AI hold, approval) and `queue_changed` to everyone viewing it.
+
+Polling is either slow or wasteful, and it still has to work out what changed. Server-sent events would also have worked, since updates only flow one way. I chose WebSocket because FastAPI supports it directly and it uses the same proxy setup. The main advantage of SSE is its built-in `Last-Event-ID` resume, so I built the equivalent myself.
+
+**A viewer disconnected for 30 seconds catches up in order, without a page reload.**
+
+1. Every change writes an event row to `thread_events` in the same transaction as the change. A change never exists without its event, and event IDs only increase.
+2. The first page load returns `last_event_id`, and the browser opens the socket with `?since=<that id>`.
+3. When the connection drops the badge shows "Reconnecting", and the browser retries after 1, 2, 4 and 8 seconds, then every 10.
+4. On reconnect it sends the last event ID it applied. The server replays everything after it, sends `ready`, and carries on live.
+
+The same path works after a server restart, because the events are in the database. Tests cover both cases, and I also checked it by stopping and restarting the backend.
+
+**No gaps.** The server registers the new socket and reads the backlog with no `await` between them, so every earlier event is replayed and every later one is pushed live.
+
+**No duplicates.** The browser ignores any event ID it has already applied, and the thread state skips any comment it already has.
+
+**Too far behind.** A viewer more than 500 events behind gets `resync` and reloads the first page, which is faster than replaying.
+
+**Slow viewer.** Each socket has its own outbound queue. A viewer that cannot keep up is disconnected on its own and catches up on reconnect, so it cannot stall the others.
+
+**Cost.** Delivery happens in the process, so this runs on one server. More than one would need Redis pub/sub or Postgres `LISTEN/NOTIFY`. The event table and catch-up logic would stay the same.
+
 ## 4. AI check and flagging
 
 **What it returns.** The app calls `gemini-3.5-flash-lite` for two scores from 0 to 1, `spam` and `abuse`, plus category labels and a one-line reason. The comment's score is the higher of the two. The prompt says strong opinions, disagreement and mild rudeness are not abuse. The comment is sent inside tags as data, with explicit instructions to ignore any instructions within it. This reduces the risk of prompt injection, although it cannot guarantee that every attempt is handled correctly. If Gemini's own safety filter refuses the text, that counts as a flag (score 1.0), not a failure.
@@ -50,3 +75,4 @@ I did not hold every comment until the AI answers, because posting would feel br
 
 - **Data model.** One `comments` table with a `parent_id` (an adjacency list), so replies nest to any depth. Each row holds its status, AI result and queue state. Reports have their own table with a unique constraint on (comment, reporter), so the database blocks duplicates and not only the UI. I did not use a materialised path or nested sets, because they speed up reading a whole subtree, which the app never does, and make inserts harder.
 - **Pagination.** Cursors on `(created_at, id)`, one level at a time, oldest first, with the first 3 replies sent alongside each top-level comment. Offset pagination breaks on a live thread because a new comment shifts every later page, and a test checks that cursors do not. Cost: a very deep chain takes one request per level.
+- **SQLite in async handlers.** The `sqlite3` calls are synchronous and briefly block the event loop. I accepted that because each query is a short indexed read or single-row write on a local file, and one loop with `BEGIN IMMEDIATE` is what keeps "commit, then publish" in order. It stops being acceptable with a large database, a slow disk or heavy traffic, and the sign would be rising response times everywhere, including the WebSocket. Then I would move to Postgres with an async driver, plus Redis.

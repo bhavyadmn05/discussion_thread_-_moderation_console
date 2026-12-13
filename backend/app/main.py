@@ -1,4 +1,4 @@
-"""HTTP API for the discussion threads and moderation console."""
+"""HTTP + WebSocket API for the discussion threads and moderation console."""
 
 import asyncio
 import logging
@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -16,6 +16,7 @@ from . import store
 from .ai import GeminiChecker, HeuristicChecker
 from .config import Settings
 from .db import connect
+from .hub import Hub, Viewer
 from .ratelimit import PostLimiter, SlidingWindowLimiter
 
 log = logging.getLogger("threads")
@@ -84,6 +85,7 @@ def create_app(settings: Settings | None = None, checker=None) -> FastAPI:
 
     app = FastAPI(title="Discussion Threads & Moderation Console", lifespan=lifespan)
     app.state.settings = settings
+    app.state.hub = Hub()
     app.state.post_limiter = PostLimiter(
         SlidingWindowLimiter(settings.rate_client_limit, settings.rate_client_window),
         SlidingWindowLimiter(settings.rate_ip_limit, settings.rate_ip_window),
@@ -136,7 +138,8 @@ async def run_ai_check(app: FastAPI, comment_id: int) -> None:
                 if attempts < settings.ai_max_attempts:
                     await asyncio.sleep(2 ** (attempts - 1))  # 1s, 2s, ...
 
-    store.apply_ai_result(conn, comment_id, result, settings.ai_flag_threshold, attempts)
+    events = store.apply_ai_result(conn, comment_id, result, settings.ai_flag_threshold, attempts)
+    app.state.hub.publish(events)
 
 
 # ---------------------------------------------------------------- dependencies
@@ -229,7 +232,7 @@ def _register_routes(app: FastAPI) -> None:
         if wait:
             raise _too_fast(wait, "posting")
         try:
-            row, _ = store.create_comment(
+            row, events = store.create_comment(
                 app.state.conn, thread_id, body.parent_id, client_id, body.author_name or "Anonymous", body.body
             )
         except store.NotFound as exc:
@@ -237,6 +240,7 @@ def _register_routes(app: FastAPI) -> None:
         except store.Conflict as exc:
             raise HTTPException(409, str(exc))
         limiter.record(client_id, ip)  # only successful posts count
+        app.state.hub.publish(events)
         schedule_ai_check(app, row["id"])
         return store.public_view(row)
 
@@ -247,12 +251,13 @@ def _register_routes(app: FastAPI) -> None:
         if wait:
             raise _too_fast(int(wait) + 1, "reporting")
         try:
-            store.add_report(app.state.conn, comment_id, client_id, body.reason.strip() or "No reason given")
+            events = store.add_report(app.state.conn, comment_id, client_id, body.reason.strip() or "No reason given")
         except store.NotFound as exc:
             raise HTTPException(404, str(exc))
         except store.Conflict as exc:
             raise HTTPException(409, str(exc))
         limiter.record(client_id)
+        app.state.hub.publish(events)
         return {"ok": True}
 
     @app.get("/api/moderation/queue", dependencies=[Depends(require_moderator)])
@@ -264,12 +269,54 @@ def _register_routes(app: FastAPI) -> None:
         if action not in ("approve", "remove"):
             raise HTTPException(404, "unknown action")
         try:
-            row, _ = store.moderate(app.state.conn, comment_id, action)
+            row, events = store.moderate(app.state.conn, comment_id, action)
         except store.NotFound as exc:
             raise HTTPException(404, str(exc))
         except store.Conflict as exc:
             raise HTTPException(409, str(exc))
+        app.state.hub.publish(events)
         return store.public_view(row)
+
+    @app.websocket("/ws/threads/{thread_id}")
+    async def thread_socket(websocket: WebSocket, thread_id: str, since: int = 0):
+        if not THREAD_ID_RE.match(thread_id):
+            await websocket.close(code=1008)
+            return
+        await websocket.accept()
+        settings: Settings = app.state.settings
+        hub: Hub = app.state.hub
+        viewer = Viewer(thread_id)
+
+        # No await between registering and queueing the replay: every event
+        # committed before this point is in the replay, every later one is
+        # published to the outbox after it. Nothing is missed or duplicated.
+        hub.add(viewer)
+        missed = store.events_since(app.state.conn, thread_id, since, settings.max_replay_events + 1)
+        if len(missed) > settings.max_replay_events:
+            viewer.push({"type": "resync", "last_event_id": store.latest_event_id(app.state.conn, thread_id)})
+        else:
+            for event in missed:
+                viewer.push(event)
+        viewer.push({"type": "ready", "last_event_id": store.latest_event_id(app.state.conn, thread_id)})
+
+        async def writer():
+            while True:
+                message = await viewer.outbox.get()
+                if message.get("type") == "_close":
+                    await websocket.close(code=1013)
+                    return
+                await websocket.send_json(message)
+
+        writer_task = asyncio.create_task(writer())
+        try:
+            while True:
+                # Clients only send pings; reading also tells us when they leave.
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            hub.remove(viewer)
+            writer_task.cancel()
 
 
 app = create_app()

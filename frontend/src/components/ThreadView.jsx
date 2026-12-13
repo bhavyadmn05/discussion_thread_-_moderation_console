@@ -3,18 +3,22 @@ import { api } from "../api.js";
 import Comment from "./Comment.jsx";
 import Composer from "./Composer.jsx";
 import { initialState, threadReducer } from "../state/threadState.js";
+import { useThreadSocket } from "../hooks/useThreadSocket.js";
 
-export default function ThreadView({ threadId, isModerator, hidden }) {
+export default function ThreadView({ threadId, isModerator, onQueueChanged, onStatus, hidden }) {
   const [state, dispatch] = useReducer(threadReducer, initialState);
+  const [since, setSince] = useState(null);
   const [error, setError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState("");
 
   const loadFirstPage = useCallback(async () => {
     setError("");
+    setSince(null);
     try {
       const page = await api.listComments(threadId);
       dispatch({ type: "reset", page });
+      setSince(page.last_event_id);
     } catch (err) {
       setError(err.message);
     }
@@ -23,6 +27,27 @@ export default function ThreadView({ threadId, isModerator, hidden }) {
   useEffect(() => {
     loadFirstPage();
   }, [loadFirstPage]);
+
+  const status = useThreadSocket(threadId, since, (event) => {
+    switch (event.type) {
+      case "comment_created":
+        dispatch({ type: "created", comment: event.data });
+        break;
+      case "comment_updated":
+        dispatch({ type: "updated", comment: event.data });
+        break;
+      case "queue_changed":
+        onQueueChanged();
+        break;
+      case "resync":
+        // We were offline too long to replay; start from a fresh page.
+        loadFirstPage();
+        break;
+      default:
+    }
+  });
+
+  useEffect(() => onStatus(status), [status, onStatus]);
 
   const loadReplies = async (parentId, cursor) => {
     const page = await api.listComments(threadId, { parentId, cursor, limit: 10 });

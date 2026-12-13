@@ -40,3 +40,6 @@ class Settings:
     cors_origins: list[str] = field(
         default_factory=lambda: [o.strip() for o in _env("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
     )
+
+    # Max events replayed to a reconnecting client before we ask it to reload instead.
+    max_replay_events: int = field(default_factory=lambda: int(_env("MAX_REPLAY_EVENTS", "500")))

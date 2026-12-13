@@ -37,7 +37,7 @@ function Why({ item }) {
   return <ul className="why">{lines}</ul>;
 }
 
-export default function ModerationView({ hidden }) {
+export default function ModerationView({ refreshKey, hidden }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState(null);
@@ -52,10 +52,10 @@ export default function ModerationView({ hidden }) {
     }
   }, []);
 
-  // Load once, then refresh every 15 seconds while the queue is on screen.
+  // Refresh on live queue events for this thread, and every 15s for others.
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshKey]);
   useEffect(() => {
     if (hidden) return undefined;
     const t = setInterval(load, 15000);

@@ -61,6 +61,7 @@ All settings live in `backend/.env` (see `backend/.env.example`) and all are opt
 | `REPORT_CLIENT_LIMIT` / `REPORT_CLIENT_WINDOW` | `10` / `60`             | Reports per client ID per window                                             |
 | `TRUST_PROXY`                                  | `false`                 | Read the client IP from `X-Forwarded-For`. Enable only behind your own proxy |
 | `CORS_ORIGINS`                                 | `http://localhost:5173` | Comma-separated browser origins allowed to call the API                      |
+| `MAX_REPLAY_EVENTS`                            | `500`                   | A reconnecting client further behind than this reloads instead of replaying  |
 
 The frontend has one optional setting in `frontend/.env`: `VITE_API_BASE`, the API's URL. Set it only when the frontend is hosted on a different domain from the backend.
 
@@ -75,3 +76,4 @@ Every request sends `X-Client-Id`, a random ID the browser keeps. Moderator endp
 | POST   | `/api/comments/{id}/report`                                     | Body `{reason?}`. Returns 409 if you already reported it                                                                                       |
 | GET    | `/api/moderation/queue`                                         | Open queue entries with AI results and reports                                                                                                 |
 | POST   | `/api/moderation/comments/{id}/approve` or `/remove`            | Moderator decision                                                                                                                             |
+| WS     | `/ws/threads/{thread}?since={event_id}`                         | Missed events, then `ready`, then live events: `comment_created`, `comment_updated`, `queue_changed`, or `resync`                              |

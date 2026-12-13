@@ -37,6 +37,11 @@ button, input, textarea { font: inherit; color: inherit; }
 .title { display: flex; align-items: baseline; gap: 14px; }
 .title h1 { margin: 0; font-size: 1.9rem; letter-spacing: -0.01em; }
 
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; color: var(--muted); }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rail); }
+.live-live .live-dot { background: #1d8a4e; box-shadow: 0 0 0 3px rgba(29, 138, 78, 0.18); }
+.live-reconnecting .live-dot { background: #c98a00; }
+
 .role-switch { display: inline-flex; align-items: center; gap: 0; font-size: 0.9rem; }
 .role-label { color: var(--muted); margin-right: 10px; }
 .role {
