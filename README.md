@@ -6,6 +6,33 @@ A threaded discussion app. People post comments, reply at any depth and report b
 - Frontend: React 19 and Vite
 - AI check: Google Gemini (the free tier is enough), with a local fallback when no key is set
 
+## Quick start
+
+You need Python 3.11 or newer and Node.js 22.12 or newer.
+
+Check `python --version` first. Older Python versions fail with a `TypeError` (for example `'type' object is not subscriptable` on 3.8). The backend tests pass on 3.11 and 3.12.
+
+Backend:
+
+```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --reload --port 8000
+```
+
+Frontend, in a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Vite proxies `/api` and `/ws` to the backend on port 8000. The SQLite file `data.db` is created on first start.
+
 ## Configuration
 
 All settings live in `backend/.env` (see `backend/.env.example`) and all are optional.
@@ -14,6 +41,8 @@ All settings live in `backend/.env` (see `backend/.env.example`) and all are opt
 | ---------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------- |
 | `DB_PATH`                                      | `data.db`               | SQLite file path                                                             |
 | `CORS_ORIGINS`                                 | `http://localhost:5173` | Comma-separated browser origins allowed to call the API                      |
+
+The frontend has one optional setting in `frontend/.env`: `VITE_API_BASE`, the API's URL. Set it only when the frontend is hosted on a different domain from the backend.
 
 ## API
 
