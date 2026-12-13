@@ -33,6 +33,14 @@ npm run dev
 
 Open http://localhost:5173. Vite proxies `/api` and `/ws` to the backend on port 8000. The SQLite file `data.db` is created on first start.
 
+To start with a populated thread instead of an empty one, run this once from `backend/`, with the backend stopped or running:
+
+```bash
+python seed.py
+```
+
+It adds about 30 sample comments to `#general`: replies five levels deep, a long reply list, a removed comment, one held by the AI check and one reported, so both the thread and the review queue have something in them. It refuses to touch a thread that already has comments, and the sample comments are marked as checked, so they are not sent to Gemini. Reload any open tab afterwards, because the script does not send live updates.
+
 ### Using Gemini
 
 1. Go to https://aistudio.google.com/apikey and sign in with a Google account.
