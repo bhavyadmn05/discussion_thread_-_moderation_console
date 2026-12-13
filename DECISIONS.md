@@ -1,6 +1,6 @@
 # Decisions
 
-Running notes on the design calls I made while building: what I chose, why, what I rejected and what it costs.
+The key technical decisions I made, why I chose them, the alternatives I considered, and the trade-offs involved. Sections 1 to 4 answer the four decisions in the brief. Section 5 covers smaller choices, and the last section says how I built it.
 
 ## 1. Removing a comment that has replies
 
@@ -76,3 +76,9 @@ I did not hold every comment until the AI answers, because posting would feel br
 - **Data model.** One `comments` table with a `parent_id` (an adjacency list), so replies nest to any depth. Each row holds its status, AI result and queue state. Reports have their own table with a unique constraint on (comment, reporter), so the database blocks duplicates and not only the UI. I did not use a materialised path or nested sets, because they speed up reading a whole subtree, which the app never does, and make inserts harder.
 - **Pagination.** Cursors on `(created_at, id)`, one level at a time, oldest first, with the first 3 replies sent alongside each top-level comment. Offset pagination breaks on a live thread because a new comment shifts every later page, and a test checks that cursors do not. Cost: a very deep chain takes one request per level.
 - **SQLite in async handlers.** The `sqlite3` calls are synchronous and briefly block the event loop. I accepted that because each query is a short indexed read or single-row write on a local file, and one loop with `BEGIN IMMEDIATE` is what keeps "commit, then publish" in order. It stops being acceptable with a large database, a slow disk or heavy traffic, and the sign would be rising response times everywhere, including the WebSocket. Then I would move to Postgres with an async driver, plus Redis.
+
+## How I built it
+
+I used Claude Code, powered by Anthropic's Claude Opus model, and Claude in chat as assistants. They wrote much of the code and the first drafts of these documents from my instructions. I set the scope in `PLAN.md`, made the design decisions recorded here, reviewed the generated code, ran the automated tests, and tested the app by hand in two browser windows. I also checked the Gemini integration with a real API key.
+
+One issue occurred during development and was subsequently fixed. The initial Gemini model was too slow and frequently overloaded, causing comments to time out and be marked as `unchecked`. I investigated the latency, switched to a more suitable model and increased the timeout (Section 4).
