@@ -1,5 +1,6 @@
 // Thin wrapper around the backend API. Every request carries the anonymous
-// client ID that the browser keeps in localStorage.
+// client ID; moderator requests also carry the role header (a stand-in for
+// real auth, which is out of scope).
 
 const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
 
@@ -22,9 +23,10 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = "GET", body } = {}) {
+async function request(path, { method = "GET", body, moderator = false } = {}) {
   const headers = { "X-Client-Id": clientId };
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (moderator) headers["X-Role"] = "moderator";
 
   let res;
   try {
@@ -62,5 +64,8 @@ export const api = {
       method: "POST",
       body: { body, parent_id: parentId ?? null, author_name: authorName || null },
     }),
+  report: (commentId, reason) =>
+    request(`/api/comments/${commentId}/report`, { method: "POST", body: { reason } }),
+  queue: () => request("/api/moderation/queue", { moderator: true }),
   health: () => request("/api/health"),
 };

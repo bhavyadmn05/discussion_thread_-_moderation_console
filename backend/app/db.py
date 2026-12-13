@@ -13,12 +13,28 @@ CREATE TABLE IF NOT EXISTS comments (
     body              TEXT    NOT NULL,
     status            TEXT    NOT NULL DEFAULT 'visible'
                       CHECK (status IN ('visible', 'pending_review', 'removed')),
+    queue_state       TEXT    CHECK (queue_state IN ('open', 'resolved')),
+    queued_at         INTEGER,
+    moderation_action TEXT    CHECK (moderation_action IN ('approved', 'removed')),
+    moderated_at      INTEGER,
     created_at        INTEGER NOT NULL
 );
 
 -- Serves "page of children of X in thread T, ordered by (created_at, id)".
 CREATE INDEX IF NOT EXISTS idx_comments_page
     ON comments (thread_id, parent_id, created_at, id);
+
+CREATE INDEX IF NOT EXISTS idx_comments_queue
+    ON comments (queue_state, queued_at);
+
+CREATE TABLE IF NOT EXISTS reports (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    comment_id         INTEGER NOT NULL REFERENCES comments(id),
+    reporter_client_id TEXT    NOT NULL,
+    reason             TEXT    NOT NULL,
+    created_at         INTEGER NOT NULL,
+    UNIQUE (comment_id, reporter_client_id)
+);
 """
 
 

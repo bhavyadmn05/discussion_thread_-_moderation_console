@@ -21,6 +21,8 @@ class Settings:
     rate_client_window: float = field(default_factory=lambda: float(_env("RATE_CLIENT_WINDOW", "60")))
     rate_ip_limit: int = field(default_factory=lambda: int(_env("RATE_IP_LIMIT", "20")))
     rate_ip_window: float = field(default_factory=lambda: float(_env("RATE_IP_WINDOW", "60")))
+    report_client_limit: int = field(default_factory=lambda: int(_env("REPORT_CLIENT_LIMIT", "10")))
+    report_client_window: float = field(default_factory=lambda: float(_env("REPORT_CLIENT_WINDOW", "60")))
 
     # Only enable behind a reverse proxy you control, otherwise clients can
     # spoof X-Forwarded-For and dodge the IP limit.

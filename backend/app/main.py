@@ -42,6 +42,10 @@ class NewComment(BaseModel):
         return v or None
 
 
+class NewReport(BaseModel):
+    reason: str = Field(default="", max_length=300)
+
+
 # ---------------------------------------------------------------- app factory
 
 
@@ -62,12 +66,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         SlidingWindowLimiter(settings.rate_client_limit, settings.rate_client_window),
         SlidingWindowLimiter(settings.rate_ip_limit, settings.rate_ip_window),
     )
+    app.state.report_limiter = SlidingWindowLimiter(settings.report_client_limit, settings.report_client_window)
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "X-Client-Id"],
+        allow_headers=["Content-Type", "X-Client-Id", "X-Role"],
     )
 
     _register_routes(app)
@@ -84,6 +89,13 @@ def client_id_header(x_client_id: str | None = Header(default=None)) -> str:
     if not x_client_id or not CLIENT_ID_RE.match(x_client_id):
         raise HTTPException(400, "missing or invalid X-Client-Id header")
     return x_client_id
+
+
+def require_moderator(x_role: str | None = Header(default=None)) -> None:
+    # Not security: authentication is out of scope. This only stops the
+    # regular-user view from calling moderator endpoints by accident.
+    if x_role != "moderator":
+        raise HTTPException(403, "moderator view required")
 
 
 def valid_thread(thread_id: str) -> str:
@@ -166,6 +178,25 @@ def _register_routes(app: FastAPI) -> None:
             raise HTTPException(409, str(exc))
         limiter.record(client_id, ip)  # only successful posts count
         return store.public_view(row)
+
+    @app.post("/api/comments/{comment_id}/report", status_code=201)
+    async def report_comment(comment_id: int, body: NewReport, client_id: str = Depends(client_id_header)):
+        limiter: SlidingWindowLimiter = app.state.report_limiter
+        wait = limiter.retry_after(client_id)
+        if wait:
+            raise _too_fast(int(wait) + 1, "reporting")
+        try:
+            store.add_report(app.state.conn, comment_id, client_id, body.reason.strip() or "No reason given")
+        except store.NotFound as exc:
+            raise HTTPException(404, str(exc))
+        except store.Conflict as exc:
+            raise HTTPException(409, str(exc))
+        limiter.record(client_id)
+        return {"ok": True}
+
+    @app.get("/api/moderation/queue", dependencies=[Depends(require_moderator)])
+    async def moderation_queue():
+        return {"items": store.list_queue(app.state.conn)}
 
 
 app = create_app()

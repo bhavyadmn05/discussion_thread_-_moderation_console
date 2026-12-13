@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { api } from "../api.js";
 import Composer from "./Composer.jsx";
 
 function timeAgo(createdAtUs) {
@@ -11,11 +12,50 @@ function timeAgo(createdAtUs) {
   return new Date(createdAtUs / 1000).toLocaleDateString();
 }
 
+function ReportForm({ commentId, onDone }) {
+  const [reason, setReason] = useState("");
+  const [state, setState] = useState({ busy: false, message: "", error: "" });
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setState({ busy: true, message: "", error: "" });
+    try {
+      await api.report(commentId, reason);
+      setState({ busy: false, message: "Reported. A moderator will take a look.", error: "" });
+      setTimeout(onDone, 1800);
+    } catch (err) {
+      const error = err.status === 409 ? "You've already reported this comment." : err.message;
+      setState({ busy: false, message: "", error });
+    }
+  };
+
+  if (state.message) return <p className="form-note" role="status">{state.message}</p>;
+  return (
+    <form className="report-form" onSubmit={submit}>
+      <input
+        autoFocus
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        maxLength={300}
+        placeholder="What's wrong with it? (optional)"
+        aria-label="Reason for report"
+      />
+      <button type="submit" className="btn btn-danger-quiet" disabled={state.busy}>
+        Send report
+      </button>
+      <button type="button" className="btn btn-quiet" onClick={onDone}>
+        Cancel
+      </button>
+      {state.error && <p className="form-error" role="alert">{state.error}</p>}
+    </form>
+  );
+}
+
 export default function Comment({ id, depth, ctx }) {
   const { state, threadId, loadReplies, onPosted } = ctx;
   const c = state.byId[id];
   const list = state.lists[id];
-  const [mode, setMode] = useState(null); // "reply" | null
+  const [mode, setMode] = useState(null); // "reply" | "report" | null
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -50,6 +90,9 @@ export default function Comment({ id, depth, ctx }) {
           <button className="link-btn" onClick={() => setMode(mode === "reply" ? null : "reply")}>
             Reply
           </button>
+          <button className="link-btn" onClick={() => setMode(mode === "report" ? null : "report")}>
+            Report
+          </button>
         </div>
 
         {mode === "reply" && (
@@ -64,6 +107,7 @@ export default function Comment({ id, depth, ctx }) {
             }}
           />
         )}
+        {mode === "report" && <ReportForm commentId={id} onDone={() => setMode(null)} />}
       </article>
 
       {shown > 0 && (

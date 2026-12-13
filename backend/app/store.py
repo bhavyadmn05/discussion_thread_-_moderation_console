@@ -48,6 +48,21 @@ def public_view(row: sqlite3.Row) -> dict:
     }
 
 
+def moderator_view(row: sqlite3.Row, reports: list[dict]) -> dict:
+    view = public_view(row)
+    view.update(
+        {
+            "author_name": row["author_name"],
+            "body": row["body"],
+            "queued_at": row["queued_at"],
+            "moderation_action": row["moderation_action"],
+            "report_count": len(reports),
+            "reports": reports,
+        }
+    )
+    return view
+
+
 # ---------------------------------------------------------------- cursors
 
 
@@ -105,3 +120,57 @@ def create_comment(conn, thread_id: str, parent_id: int | None, client_id: str, 
             (thread_id, parent_id, author_name, client_id, body, now_us()),
         )
     return get_comment(conn, cur.lastrowid)
+
+
+# ---------------------------------------------------------------- reports & queue
+
+
+def _open_queue(conn, comment_id: int):
+    conn.execute(
+        "UPDATE comments SET queue_state = 'open', queued_at = ? WHERE id = ? AND queue_state IS NOT 'open'",
+        (now_us(), comment_id),
+    )
+
+
+def add_report(conn, comment_id: int, client_id: str, reason: str):
+    with transaction(conn):
+        row = get_comment(conn, comment_id)
+        if row is None:
+            raise NotFound("comment not found")
+        if row["status"] == REMOVED:
+            raise Conflict("this comment has already been removed")
+        cur = conn.execute(
+            """INSERT OR IGNORE INTO reports (comment_id, reporter_client_id, reason, created_at)
+               VALUES (?, ?, ?, ?)""",
+            (comment_id, client_id, reason, now_us()),
+        )
+        if cur.rowcount == 0:
+            raise Conflict("you have already reported this comment")
+        # A new report reopens the queue item even after an earlier approval:
+        # someone new is objecting, so a moderator should look again.
+        _open_queue(conn, comment_id)
+
+
+def _reports_for(conn, comment_ids: list[int]) -> dict[int, list[dict]]:
+    if not comment_ids:
+        return {}
+    marks = ",".join("?" * len(comment_ids))
+    rows = conn.execute(
+        f"""SELECT comment_id, reason, created_at FROM reports
+            WHERE comment_id IN ({marks}) ORDER BY created_at""",
+        comment_ids,
+    ).fetchall()
+    out: dict[int, list[dict]] = {cid: [] for cid in comment_ids}
+    for r in rows:
+        out[r["comment_id"]].append({"reason": r["reason"], "created_at": r["created_at"]})
+    return out
+
+
+def list_queue(conn) -> list[dict]:
+    # One row per comment, however many reports or AI flags it has:
+    # the queue is a state on the comment, not a list of complaints.
+    rows = conn.execute(
+        f"SELECT {_COLS} FROM comments c WHERE c.queue_state = 'open' ORDER BY c.queued_at, c.id"
+    ).fetchall()
+    reports = _reports_for(conn, [r["id"] for r in rows])
+    return [moderator_view(r, reports[r["id"]]) for r in rows]

@@ -4,7 +4,7 @@ import Comment from "./Comment.jsx";
 import Composer from "./Composer.jsx";
 import { initialState, threadReducer } from "../state/threadState.js";
 
-export default function ThreadView({ threadId }) {
+export default function ThreadView({ threadId, hidden }) {
   const [state, dispatch] = useReducer(threadReducer, initialState);
   const [error, setError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
@@ -49,7 +49,7 @@ export default function ThreadView({ threadId }) {
 
   const root = state.lists.root;
   return (
-    <section className="thread" aria-label="Discussion">
+    <section className="thread" hidden={hidden} aria-label="Discussion">
       <Composer threadId={threadId} onPosted={ctx.onPosted} />
 
       {error && !state.ready && (

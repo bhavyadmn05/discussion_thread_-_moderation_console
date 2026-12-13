@@ -1,0 +1,82 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api.js";
+
+function Why({ item }) {
+  const lines = [];
+  if (item.report_count > 0) {
+    lines.push(
+      <li key="reports">
+        <strong>
+          Reported by {item.report_count} {item.report_count === 1 ? "person" : "people"}
+        </strong>
+        <ul className="report-reasons">
+          {item.reports.map((r, i) => (
+            <li key={i}>{r.reason}</li>
+          ))}
+        </ul>
+      </li>,
+    );
+  }
+  return <ul className="why">{lines}</ul>;
+}
+
+export default function ModerationView({ hidden }) {
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api.queue();
+      setItems(data.items);
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    }
+  }, []);
+
+  // Load once, then refresh every 15 seconds while the queue is on screen.
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (hidden) return undefined;
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [load, hidden]);
+
+  return (
+    <section className="queue" hidden={hidden} aria-label="Moderation queue">
+      <div className="queue-head">
+        <p>
+          {items == null
+            ? "Loading the queue…"
+            : items.length === 0
+              ? "Nothing needs review right now."
+              : `${items.length} ${items.length === 1 ? "comment needs" : "comments need"} a decision. Oldest first.`}
+        </p>
+        <button className="btn btn-quiet" onClick={load}>
+          Refresh
+        </button>
+      </div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+
+      <ol className="queue-list">
+        {items?.map((item) => (
+          <li key={item.id} className="queue-item">
+            <div className="queue-comment">
+              <div className="comment-meta">
+                <span className="author">{item.author_name || "Anonymous"}</span>
+                <span className="thread-tag">#{item.thread_id}</span>
+                <span className={`status-tag status-${item.status}`}>
+                  {item.status === "pending_review" ? "Hidden" : "Visible"}
+                </span>
+              </div>
+              <p className="comment-body">{item.body}</p>
+            </div>
+            <Why item={item} />
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}

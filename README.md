@@ -42,6 +42,7 @@ All settings live in `backend/.env` (see `backend/.env.example`) and all are opt
 | `DB_PATH`                                      | `data.db`               | SQLite file path                                                             |
 | `RATE_CLIENT_LIMIT` / `RATE_CLIENT_WINDOW`     | `5` / `60`              | Posts per client ID per window, in seconds                                   |
 | `RATE_IP_LIMIT` / `RATE_IP_WINDOW`             | `20` / `60`             | Posts per IP per window, in seconds                                          |
+| `REPORT_CLIENT_LIMIT` / `REPORT_CLIENT_WINDOW` | `10` / `60`             | Reports per client ID per window                                             |
 | `TRUST_PROXY`                                  | `false`                 | Read the client IP from `X-Forwarded-For`. Enable only behind your own proxy |
 | `CORS_ORIGINS`                                 | `http://localhost:5173` | Comma-separated browser origins allowed to call the API                      |
 
@@ -49,9 +50,11 @@ The frontend has one optional setting in `frontend/.env`: `VITE_API_BASE`, the A
 
 ## API
 
-Every request sends `X-Client-Id`, a random ID the browser keeps.
+Every request sends `X-Client-Id`, a random ID the browser keeps. Moderator endpoints also need `X-Role: moderator`.
 
 | Method | Path                                                            | Notes                                                                                                                                          |
 | ------ | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | GET    | `/api/threads/{thread}/comments?parent_id&cursor&limit&preview` | One level of the tree. Returns `items`, `next_cursor` and `last_event_id`                                                                      |
 | POST   | `/api/threads/{thread}/comments`                                | Body `{body, parent_id?, author_name?}`. Returns 201, 404 for an unknown parent, 409 when the parent is removed or held, 429 when rate limited |
+| POST   | `/api/comments/{id}/report`                                     | Body `{reason?}`. Returns 409 if you already reported it                                                                                       |
+| GET    | `/api/moderation/queue`                                         | Open queue entries with AI results and reports                                                                                                 |

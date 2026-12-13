@@ -37,3 +37,6 @@ def post(client, body, parent_id=None, client_id=None, thread="general", name=No
         json=payload,
         headers={"X-Client-Id": client_id or new_client_id()},
     )
+
+
+MOD = {"X-Role": "moderator"}
