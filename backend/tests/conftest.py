@@ -9,6 +9,8 @@ from app.main import create_app
 def settings(tmp_path):
     s = Settings()
     s.db_path = str(tmp_path / "test.db")
+    s.rate_client_limit = 5
+    s.rate_ip_limit = 8
     return s
 
 

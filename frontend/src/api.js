@@ -15,9 +15,10 @@ function loadClientId() {
 export const clientId = loadClientId();
 
 export class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, retryAfter = 0) {
     super(message);
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -39,6 +40,10 @@ async function request(path, { method = "GET", body } = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = data.detail;
+    if (res.status === 429) {
+      const wait = detail?.retry_after ?? Number(res.headers.get("Retry-After")) ?? 30;
+      throw new ApiError(429, detail?.message || "Too many requests.", wait);
+    }
     const message = typeof detail === "string" ? detail : Array.isArray(detail) ? detail[0]?.msg : null;
     throw new ApiError(res.status, message || `Request failed (${res.status}).`);
   }

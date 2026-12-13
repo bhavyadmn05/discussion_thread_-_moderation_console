@@ -2,6 +2,22 @@
 
 Running notes on the design calls I made while building: what I chose, why, what I rejected and what it costs.
 
+## 2. Rate limiting
+
+With no login, I check two keys. A client ID, created once by the browser in `localStorage` and sent as `X-Client-Id`, is the closest thing to "one person". The IP address is the backstop, because a client ID is easy to reset.
+
+The limits are 5 posts per 60 seconds per client ID and 20 per 60 seconds per IP, as sliding windows. The IP limit is looser because a school, office or mobile network can put many real people behind one address. Reports have their own limit of 10 per minute per client.
+
+Going over returns `429` with a `Retry-After` header and `{message, retry_after}`. The Post button becomes a countdown ("Wait 22s") and the draft is kept. It is a short cooldown with no escalating blocks, because 5 a minute is already well above normal human pace.
+
+- A fixed window would allow 5 posts at 0:59 and 5 more at 1:00. The sliding window does not, and a test covers it.
+- Only successful posts count, so a failed post does not use up the allowance. In `post_comment()` the order is `retry_after()`, then `create_comment()`, then `record()` once the insert has succeeded.
+- Those three steps are synchronous with no `await` between them, so on one event loop parallel requests cannot interleave. Ten parallel posts from one client let exactly 5 through, and a test fires 10 at once.
+- `X-Forwarded-For` is ignored unless `TRUST_PROXY=true`, so a fake header cannot skip the IP limit.
+- IPs stay in memory and are never written to the database.
+
+Cost: the counters live in the process. A restart resets them and two servers would not share them, which would mean moving to Redis. The limiter is one small class, so that swap is contained. Someone who rotates both IPs and client IDs gets past it, and stopping that needs accounts.
+
 ## 5. Smaller decisions
 
 - **Data model.** One `comments` table with a `parent_id` (an adjacency list), so replies nest to any depth. Each row holds its status, AI result and queue state. Reports have their own table with a unique constraint on (comment, reporter), so the database blocks duplicates and not only the UI. I did not use a materialised path or nested sets, because they speed up reading a whole subtree, which the app never does, and make inserts harder.

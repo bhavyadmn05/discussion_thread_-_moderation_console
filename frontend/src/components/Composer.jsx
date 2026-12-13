@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api.js";
+import { api, ApiError } from "../api.js";
+import { useCooldown } from "../hooks/useCooldown.js";
 
 const MAX = 2000;
 
@@ -8,6 +9,7 @@ export default function Composer({ threadId, parentId = null, onPosted, onCancel
   const [name, setName] = useState(() => localStorage.getItem("authorName") || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [cooldown, startCooldown] = useCooldown();
   const textRef = useRef(null);
 
   useEffect(() => {
@@ -16,7 +18,7 @@ export default function Composer({ threadId, parentId = null, onPosted, onCancel
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!body.trim() || busy) return;
+    if (!body.trim() || busy || cooldown) return;
     setBusy(true);
     setError("");
     localStorage.setItem("authorName", name.trim());
@@ -25,7 +27,12 @@ export default function Composer({ threadId, parentId = null, onPosted, onCancel
       setBody("");
       onPosted(comment);
     } catch (err) {
-      setError(err.message);
+      if (err instanceof ApiError && err.status === 429) {
+        startCooldown(err.retryAfter);
+        setError("");
+      } else {
+        setError(err.message);
+      }
     } finally {
       setBusy(false);
     }
@@ -64,10 +71,15 @@ export default function Composer({ threadId, parentId = null, onPosted, onCancel
             Cancel
           </button>
         )}
-        <button type="submit" className="btn btn-primary" disabled={!body.trim() || busy}>
-          {busy ? "Posting…" : parentId ? "Post reply" : "Post comment"}
+        <button type="submit" className="btn btn-primary" disabled={!body.trim() || busy || cooldown > 0}>
+          {cooldown > 0 ? `Wait ${cooldown}s` : busy ? "Posting…" : parentId ? "Post reply" : "Post comment"}
         </button>
       </div>
+      {cooldown > 0 && (
+        <p className="form-note" role="status">
+          You're posting too fast. You can post again in {cooldown} second{cooldown === 1 ? "" : "s"}.
+        </p>
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}

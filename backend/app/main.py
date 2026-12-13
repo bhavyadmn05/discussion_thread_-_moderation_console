@@ -4,7 +4,7 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import store
 from .config import Settings
 from .db import connect
+from .ratelimit import PostLimiter, SlidingWindowLimiter
 
 THREAD_ID_RE = re.compile(r"^[a-z0-9-]{1,64}$")
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -57,6 +58,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Discussion Threads & Moderation Console", lifespan=lifespan)
     app.state.settings = settings
+    app.state.post_limiter = PostLimiter(
+        SlidingWindowLimiter(settings.rate_client_limit, settings.rate_client_window),
+        SlidingWindowLimiter(settings.rate_ip_limit, settings.rate_ip_window),
+    )
 
     app.add_middleware(
         CORSMiddleware,
@@ -85,6 +90,23 @@ def valid_thread(thread_id: str) -> str:
     if not THREAD_ID_RE.match(thread_id):
         raise HTTPException(400, "invalid thread id")
     return thread_id
+
+
+def client_ip(request: Request) -> str:
+    settings: Settings = request.app.state.settings
+    if settings.trust_proxy:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _too_fast(retry_after: int, what: str) -> HTTPException:
+    return HTTPException(
+        429,
+        detail={"message": f"You're {what} too fast. Try again in {retry_after}s.", "retry_after": retry_after},
+        headers={"Retry-After": str(retry_after)},
+    )
 
 
 # ---------------------------------------------------------------- routes
@@ -125,9 +147,15 @@ def _register_routes(app: FastAPI) -> None:
     @app.post("/api/threads/{thread_id}/comments", status_code=201)
     async def post_comment(
         body: NewComment,
+        request: Request,
         thread_id: str = Depends(valid_thread),
         client_id: str = Depends(client_id_header),
     ):
+        ip = client_ip(request)
+        limiter: PostLimiter = app.state.post_limiter
+        wait = limiter.retry_after(client_id, ip)
+        if wait:
+            raise _too_fast(wait, "posting")
         try:
             row = store.create_comment(
                 app.state.conn, thread_id, body.parent_id, client_id, body.author_name or "Anonymous", body.body
@@ -136,6 +164,7 @@ def _register_routes(app: FastAPI) -> None:
             raise HTTPException(404, str(exc))
         except store.Conflict as exc:
             raise HTTPException(409, str(exc))
+        limiter.record(client_id, ip)  # only successful posts count
         return store.public_view(row)
 
 

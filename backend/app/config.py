@@ -16,6 +16,16 @@ def _env(name: str, default: str) -> str:
 class Settings:
     db_path: str = field(default_factory=lambda: _env("DB_PATH", "data.db"))
 
+    # Rate limits: a strict per-client limit plus a looser per-IP limit.
+    rate_client_limit: int = field(default_factory=lambda: int(_env("RATE_CLIENT_LIMIT", "5")))
+    rate_client_window: float = field(default_factory=lambda: float(_env("RATE_CLIENT_WINDOW", "60")))
+    rate_ip_limit: int = field(default_factory=lambda: int(_env("RATE_IP_LIMIT", "20")))
+    rate_ip_window: float = field(default_factory=lambda: float(_env("RATE_IP_WINDOW", "60")))
+
+    # Only enable behind a reverse proxy you control, otherwise clients can
+    # spoof X-Forwarded-For and dodge the IP limit.
+    trust_proxy: bool = field(default_factory=lambda: _env("TRUST_PROXY", "false").lower() == "true")
+
     cors_origins: list[str] = field(
         default_factory=lambda: [o.strip() for o in _env("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
     )
