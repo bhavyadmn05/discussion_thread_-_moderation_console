@@ -8,7 +8,7 @@ A threaded discussion app. People post comments, reply at any depth and report b
 
 ## Quick start
 
-You need Python 3.11 or newer and Node.js 22.12 or newer.
+You need Python 3.11 or newer and Node.js 22.12 or newer. The app runs without a Gemini key, using a simple keyword checker, so you can try it with no accounts.
 
 Check `python --version` first. Older Python versions fail with a `TypeError` (for example `'type' object is not subscriptable` on 3.8). The backend tests pass on 3.11 and 3.12.
 
@@ -19,7 +19,7 @@ cd backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env
+cp .env.example .env        # then add your GEMINI_API_KEY (optional)
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -33,6 +33,16 @@ npm run dev
 
 Open http://localhost:5173. Vite proxies `/api` and `/ws` to the backend on port 8000. The SQLite file `data.db` is created on first start.
 
+### Using Gemini
+
+1. Go to https://aistudio.google.com/apikey and sign in with a Google account.
+2. Click Create API key and copy it.
+3. Put it in `backend/.env` as `GEMINI_API_KEY=...` and restart the backend.
+
+`GET /api/health` reports which checker is running, `gemini` or `heuristic`. `.env` is already in `.gitignore`, so the key is never committed.
+
+If the AI checks log `404 Not Found`, Google has retired the configured model for your key. Set `GEMINI_MODEL` in `backend/.env` to a current name from https://ai.google.dev/gemini-api/docs/models and restart.
+
 ## Configuration
 
 All settings live in `backend/.env` (see `backend/.env.example`) and all are optional.
@@ -40,6 +50,12 @@ All settings live in `backend/.env` (see `backend/.env.example`) and all are opt
 | Variable                                       | Default                 | What it does                                                                 |
 | ---------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------- |
 | `DB_PATH`                                      | `data.db`               | SQLite file path                                                             |
+| `GEMINI_API_KEY`                               | empty                   | Gemini key. Empty means the built-in heuristic is used                       |
+| `GEMINI_MODEL`                                 | `gemini-3.5-flash-lite` | Gemini model name                                                            |
+| `AI_FLAG_THRESHOLD`                            | `0.7`                   | Score at which a comment is hidden for review                                |
+| `AI_TIMEOUT_SECONDS`                           | `12`                    | Timeout per AI attempt                                                       |
+| `AI_MAX_ATTEMPTS`                              | `3`                     | Attempts before a comment is marked `unchecked`                              |
+| `AI_MAX_CONCURRENCY`                           | `3`                     | AI checks running at the same time                                           |
 | `RATE_CLIENT_LIMIT` / `RATE_CLIENT_WINDOW`     | `5` / `60`              | Posts per client ID per window, in seconds                                   |
 | `RATE_IP_LIMIT` / `RATE_IP_WINDOW`             | `20` / `60`             | Posts per IP per window, in seconds                                          |
 | `REPORT_CLIENT_LIMIT` / `REPORT_CLIENT_WINDOW` | `10` / `60`             | Reports per client ID per window                                             |

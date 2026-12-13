@@ -3,6 +3,23 @@ import { api } from "../api.js";
 
 function Why({ item }) {
   const lines = [];
+  if (item.ai_status === "flagged") {
+    lines.push(
+      <li key="ai">
+        <strong>AI flagged it</strong> with a score of {item.ai_score?.toFixed(2)}
+        {item.ai_categories.length > 0 && ` for ${item.ai_categories.join(", ")}`}. It is hidden until you decide.
+        {item.ai_reason && <span className="ai-reason">“{item.ai_reason}”</span>}
+      </li>,
+    );
+  }
+  if (item.ai_status === "unchecked") {
+    lines.push(
+      <li key="ai">
+        <strong>AI check failed</strong> after {item.ai_attempts ?? "several"} attempts. The comment stayed visible; please
+        check it by hand.
+      </li>,
+    );
+  }
   if (item.report_count > 0) {
     lines.push(
       <li key="reports">

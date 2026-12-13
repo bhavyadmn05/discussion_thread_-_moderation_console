@@ -87,6 +87,9 @@ export default function Comment({ id, depth, ctx }) {
 
         {visible && <p className="comment-body">{c.body}</p>}
         {c.status === "removed" && <p className="comment-body placeholder">[removed] This comment was removed by a moderator.</p>}
+        {c.status === "pending_review" && (
+          <p className="comment-body placeholder">This comment is held for review by a moderator.</p>
+        )}
 
         {visible && (
           <div className="comment-actions">

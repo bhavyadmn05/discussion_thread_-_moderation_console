@@ -16,6 +16,15 @@ def _env(name: str, default: str) -> str:
 class Settings:
     db_path: str = field(default_factory=lambda: _env("DB_PATH", "data.db"))
 
+    # AI check. Without a key the app falls back to a small local heuristic
+    # so it still runs end to end in development.
+    gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY", ""))
+    gemini_model: str = field(default_factory=lambda: _env("GEMINI_MODEL", "gemini-3.5-flash-lite"))
+    ai_flag_threshold: float = field(default_factory=lambda: float(_env("AI_FLAG_THRESHOLD", "0.7")))
+    ai_timeout_seconds: float = field(default_factory=lambda: float(_env("AI_TIMEOUT_SECONDS", "12")))
+    ai_max_attempts: int = field(default_factory=lambda: int(_env("AI_MAX_ATTEMPTS", "3")))
+    ai_max_concurrency: int = field(default_factory=lambda: int(_env("AI_MAX_CONCURRENCY", "3")))
+
     # Rate limits: a strict per-client limit plus a looser per-IP limit.
     rate_client_limit: int = field(default_factory=lambda: int(_env("RATE_CLIENT_LIMIT", "5")))
     rate_client_window: float = field(default_factory=lambda: float(_env("RATE_CLIENT_WINDOW", "60")))

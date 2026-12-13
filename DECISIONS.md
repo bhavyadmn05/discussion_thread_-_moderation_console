@@ -36,6 +36,16 @@ Cost: the counters live in the process. A restart resets them and two servers wo
 
 **Tested with a real key:** normal opinion 0.0, rude but fair criticism 0.1 (not flagged), link spam 1.0, abuse 0.95, and a prompt-injection attempt did not override the prompt. That is a handful of cases, not proof that every comment is classified correctly.
 
+**Threshold.** A comment is flagged at 0.7 or more (`AI_FLAG_THRESHOLD`). A false flag costs a moderator a few seconds, while a missed one stays visible, so it leans toward flagging. It is still high enough that borderline cases do not fill the queue.
+
+**Visible or hidden.** While the check runs, a new comment is visible. Once flagged, it is hidden: the status becomes `pending_review`, readers see "held for review by a moderator", and replies are refused. It enters the queue with its score, categories and reason. Keep it makes it visible again and Remove it makes it a `[removed]` placeholder. The AI result is a signal, and the moderator decides.
+
+**Slow or failing check.** The comment is visible straight away and checked in the background. Each attempt times out after 12 seconds, there are up to 3 attempts with backoff, and at most 3 checks run at once. If all fail, the comment stays visible, is marked `unchecked` and goes to the queue. A failed check is never treated as clean. Comments still `pending` after a restart are checked again on startup.
+
+I did not hold every comment until the AI answers, because posting would feel broken whenever Gemini is slow and would stop when it is down. The price is a few seconds when a bad comment is visible. For a general discussion site I think that is right. For a children's platform I would hold first.
+
+**With moderation.** AI flags and user reports share one queue with one entry per comment, listing every reason. After a moderator acts, a late AI result is recorded but cannot change the outcome. Reports alone never hide a comment, so a few people cannot take one down without a moderator. With no `GEMINI_API_KEY`, a keyword and link-count heuristic stands in so the app runs end to end, and `GET /api/health` shows which checker is active. It is not real moderation.
+
 ## 5. Smaller decisions
 
 - **Data model.** One `comments` table with a `parent_id` (an adjacency list), so replies nest to any depth. Each row holds its status, AI result and queue state. Reports have their own table with a unique constraint on (comment, reporter), so the database blocks duplicates and not only the UI. I did not use a materialised path or nested sets, because they speed up reading a whole subtree, which the app never does, and make inserts harder.

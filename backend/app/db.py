@@ -13,6 +13,13 @@ CREATE TABLE IF NOT EXISTS comments (
     body              TEXT    NOT NULL,
     status            TEXT    NOT NULL DEFAULT 'visible'
                       CHECK (status IN ('visible', 'pending_review', 'removed')),
+    ai_status         TEXT    NOT NULL DEFAULT 'pending'
+                      CHECK (ai_status IN ('pending', 'clean', 'flagged', 'unchecked')),
+    ai_score          REAL,
+    ai_categories     TEXT,
+    ai_reason         TEXT,
+    ai_provider       TEXT,
+    ai_attempts       INTEGER NOT NULL DEFAULT 0,
     queue_state       TEXT    CHECK (queue_state IN ('open', 'resolved')),
     queued_at         INTEGER,
     moderation_action TEXT    CHECK (moderation_action IN ('approved', 'removed')),

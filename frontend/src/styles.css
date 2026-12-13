@@ -140,9 +140,11 @@ button, input, textarea { font: inherit; color: inherit; }
 .queue-comment .comment-body { font-size: 1.05rem; }
 .thread-tag { color: var(--muted); font-size: 0.85rem; }
 .status-tag { font-size: 0.8rem; padding: 1px 8px; border-radius: 999px; background: var(--paper); }
+.status-pending_review { background: var(--hold-bg); color: var(--hold); }
 
 .why { margin: 10px 0 14px; padding: 10px 14px; list-style: none; background: var(--paper); border-radius: var(--radius-control); font-size: 0.925rem; }
 .why > li + li { margin-top: 6px; }
+.ai-reason { display: block; color: var(--muted); }
 .report-reasons { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
 .queue-actions { display: flex; gap: 10px; }
 

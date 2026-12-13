@@ -63,6 +63,11 @@ def moderator_view(row: sqlite3.Row, reports: list[dict]) -> dict:
         {
             "author_name": row["author_name"],
             "body": row["body"],
+            "ai_status": row["ai_status"],
+            "ai_score": row["ai_score"],
+            "ai_categories": json.loads(row["ai_categories"]) if row["ai_categories"] else [],
+            "ai_reason": row["ai_reason"],
+            "ai_provider": row["ai_provider"],
             "queued_at": row["queued_at"],
             "moderation_action": row["moderation_action"],
             "report_count": len(reports),
@@ -129,6 +134,10 @@ def create_comment(conn, thread_id: str, parent_id: int | None, client_id: str, 
             (thread_id, parent_id, author_name, client_id, body, now_us()),
         )
     return get_comment(conn, cur.lastrowid)
+
+
+def pending_ai_ids(conn) -> list[int]:
+    return [r[0] for r in conn.execute("SELECT id FROM comments WHERE ai_status = 'pending' ORDER BY id")]
 
 
 # ---------------------------------------------------------------- reports & queue
@@ -203,3 +212,49 @@ def moderate(conn, comment_id: int, action: str):
             (new_status, "approved" if action == "approve" else "removed", now_us(), comment_id),
         )
     return get_comment(conn, comment_id)
+
+
+# ---------------------------------------------------------------- AI result
+
+
+def apply_ai_result(conn, comment_id: int, result: AIResult | None, threshold: float, attempts: int):
+    """Store the AI outcome and route the comment.
+
+    - flagged (score >= threshold): hide as pending_review and queue it,
+      unless a moderator already made a call on this comment.
+    - check failed after retries (result is None): leave it visible, mark
+      'unchecked' and queue it so a human looks at it.
+    - clean: just record the result."""
+    with transaction(conn):
+        row = get_comment(conn, comment_id)
+        if row is None:
+            return
+        human_decided = row["moderation_action"] is not None
+
+        if result is None:
+            conn.execute(
+                "UPDATE comments SET ai_status = 'unchecked', ai_attempts = ? WHERE id = ?",
+                (attempts, comment_id),
+            )
+            if not human_decided and row["status"] != REMOVED:
+                _open_queue(conn, comment_id)
+            return
+
+        flagged = result.score >= threshold
+        conn.execute(
+            """UPDATE comments
+               SET ai_status = ?, ai_score = ?, ai_categories = ?, ai_reason = ?, ai_provider = ?, ai_attempts = ?
+               WHERE id = ?""",
+            (
+                "flagged" if flagged else "clean",
+                result.score,
+                json.dumps(result.categories),
+                result.reason,
+                result.provider,
+                attempts,
+                comment_id,
+            ),
+        )
+        if flagged and not human_decided and row["status"] == VISIBLE:
+            conn.execute("UPDATE comments SET status = ? WHERE id = ?", (PENDING_REVIEW, comment_id))
+            _open_queue(conn, comment_id)

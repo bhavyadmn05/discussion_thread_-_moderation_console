@@ -1,18 +1,24 @@
 """HTTP API for the discussion threads and moderation console."""
 
+import asyncio
+import logging
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from . import store
+from .ai import GeminiChecker, HeuristicChecker
 from .config import Settings
 from .db import connect
 from .ratelimit import PostLimiter, SlidingWindowLimiter
+
+log = logging.getLogger("threads")
 
 THREAD_ID_RE = re.compile(r"^[a-z0-9-]{1,64}$")
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -49,15 +55,31 @@ class NewReport(BaseModel):
 # ---------------------------------------------------------------- app factory
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, checker=None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.conn = connect(settings.db_path)
+        app.state.http = httpx.AsyncClient(timeout=settings.ai_timeout_seconds)
+        if checker is not None:
+            app.state.checker = checker
+        elif settings.gemini_api_key:
+            app.state.checker = GeminiChecker(settings.gemini_api_key, settings.gemini_model, app.state.http)
+        else:
+            log.warning("GEMINI_API_KEY not set: using the local heuristic checker")
+            app.state.checker = HeuristicChecker()
+        app.state.ai_slots = asyncio.Semaphore(settings.ai_max_concurrency)
+        app.state.tasks = set()
+        # Comments whose check was interrupted by a restart get checked again.
+        for comment_id in store.pending_ai_ids(app.state.conn):
+            schedule_ai_check(app, comment_id)
         try:
             yield
         finally:
+            for task in list(app.state.tasks):
+                task.cancel()
+            await app.state.http.aclose()
             app.state.conn.close()
 
     app = FastAPI(title="Discussion Threads & Moderation Console", lifespan=lifespan)
@@ -80,6 +102,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if FRONTEND_DIST.is_dir():  # serve the built frontend from the same origin in production
         app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
     return app
+
+
+# ---------------------------------------------------------------- AI pipeline
+
+
+def schedule_ai_check(app: FastAPI, comment_id: int) -> None:
+    task = asyncio.create_task(run_ai_check(app, comment_id))
+    app.state.tasks.add(task)  # keep a reference so it isn't garbage collected
+    task.add_done_callback(app.state.tasks.discard)
+
+
+async def run_ai_check(app: FastAPI, comment_id: int) -> None:
+    """Runs after the comment is already published. Up to ai_max_attempts tries,
+    each with a timeout and a growing back-off; if all fail the comment is
+    marked 'unchecked' and queued for a human."""
+    settings: Settings = app.state.settings
+    conn = app.state.conn
+    row = store.get_comment(conn, comment_id)
+    if row is None:
+        return
+
+    result, attempts = None, 0
+    async with app.state.ai_slots:  # stay inside the free-tier request rate
+        for attempts in range(1, settings.ai_max_attempts + 1):
+            try:
+                result = await asyncio.wait_for(app.state.checker.check(row["body"]), settings.ai_timeout_seconds)
+                break
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.warning("AI check failed for comment %s (attempt %s): %r", comment_id, attempts, exc)
+                if attempts < settings.ai_max_attempts:
+                    await asyncio.sleep(2 ** (attempts - 1))  # 1s, 2s, ...
+
+    store.apply_ai_result(conn, comment_id, result, settings.ai_flag_threshold, attempts)
 
 
 # ---------------------------------------------------------------- dependencies
@@ -127,7 +184,7 @@ def _too_fast(retry_after: int, what: str) -> HTTPException:
 def _register_routes(app: FastAPI) -> None:
     @app.get("/api/health")
     async def health():
-        return {"ok": True}
+        return {"ok": True, "ai_provider": app.state.checker.name}
 
     @app.get("/api/threads/{thread_id}/comments")
     async def list_comments(
@@ -177,6 +234,7 @@ def _register_routes(app: FastAPI) -> None:
         except store.Conflict as exc:
             raise HTTPException(409, str(exc))
         limiter.record(client_id, ip)  # only successful posts count
+        schedule_ai_check(app, row["id"])
         return store.public_view(row)
 
     @app.post("/api/comments/{comment_id}/report", status_code=201)
