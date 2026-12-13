@@ -58,3 +58,4 @@ Every request sends `X-Client-Id`, a random ID the browser keeps. Moderator endp
 | POST   | `/api/threads/{thread}/comments`                                | Body `{body, parent_id?, author_name?}`. Returns 201, 404 for an unknown parent, 409 when the parent is removed or held, 429 when rate limited |
 | POST   | `/api/comments/{id}/report`                                     | Body `{reason?}`. Returns 409 if you already reported it                                                                                       |
 | GET    | `/api/moderation/queue`                                         | Open queue entries with AI results and reports                                                                                                 |
+| POST   | `/api/moderation/comments/{id}/approve` or `/remove`            | Moderator decision                                                                                                                             |

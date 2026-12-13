@@ -174,3 +174,23 @@ def list_queue(conn) -> list[dict]:
     ).fetchall()
     reports = _reports_for(conn, [r["id"] for r in rows])
     return [moderator_view(r, reports[r["id"]]) for r in rows]
+
+
+def moderate(conn, comment_id: int, action: str):
+    if action not in ("approve", "remove"):
+        raise ValueError(action)
+    with transaction(conn):
+        row = get_comment(conn, comment_id)
+        if row is None:
+            raise NotFound("comment not found")
+        if row["status"] == REMOVED:
+            raise Conflict("this comment has already been removed")
+        new_status = VISIBLE if action == "approve" else REMOVED
+        conn.execute(
+            """UPDATE comments
+               SET status = ?, moderation_action = ?, moderated_at = ?,
+                   queue_state = CASE WHEN queue_state IS NULL THEN NULL ELSE 'resolved' END
+               WHERE id = ?""",
+            (new_status, "approved" if action == "approve" else "removed", now_us(), comment_id),
+        )
+    return get_comment(conn, comment_id)

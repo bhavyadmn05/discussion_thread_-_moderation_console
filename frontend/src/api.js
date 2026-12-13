@@ -67,5 +67,7 @@ export const api = {
   report: (commentId, reason) =>
     request(`/api/comments/${commentId}/report`, { method: "POST", body: { reason } }),
   queue: () => request("/api/moderation/queue", { moderator: true }),
+  moderate: (commentId, action) =>
+    request(`/api/moderation/comments/${commentId}/${action}`, { method: "POST", moderator: true }),
   health: () => request("/api/health"),
 };

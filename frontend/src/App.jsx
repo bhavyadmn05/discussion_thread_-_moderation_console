@@ -57,6 +57,7 @@ export default function App() {
         <ThreadView
           key={threadId}
           threadId={threadId}
+          isModerator={isModerator}
           hidden={tab !== "thread"}
         />
         {isModerator && <ModerationView hidden={tab !== "queue"} />}

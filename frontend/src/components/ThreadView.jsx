@@ -4,10 +4,11 @@ import Comment from "./Comment.jsx";
 import Composer from "./Composer.jsx";
 import { initialState, threadReducer } from "../state/threadState.js";
 
-export default function ThreadView({ threadId, hidden }) {
+export default function ThreadView({ threadId, isModerator, hidden }) {
   const [state, dispatch] = useReducer(threadReducer, initialState);
   const [error, setError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const loadFirstPage = useCallback(async () => {
     setError("");
@@ -40,10 +41,21 @@ export default function ThreadView({ threadId, hidden }) {
     }
   };
 
+  const onModerate = async (id, action) => {
+    try {
+      const comment = await api.moderate(id, action);
+      dispatch({ type: "updated", comment });
+    } catch (err) {
+      setNotice(err.message);
+    }
+  };
+
   const ctx = {
     state,
     threadId,
+    isModerator,
     loadReplies,
+    onModerate,
     onPosted: (comment) => dispatch({ type: "created", comment, own: true }),
   };
 
@@ -51,6 +63,12 @@ export default function ThreadView({ threadId, hidden }) {
   return (
     <section className="thread" hidden={hidden} aria-label="Discussion">
       <Composer threadId={threadId} onPosted={ctx.onPosted} />
+
+      {notice && (
+        <p className="form-error" role="alert" onClick={() => setNotice("")}>
+          {notice}
+        </p>
+      )}
 
       {error && !state.ready && (
         <div className="empty">

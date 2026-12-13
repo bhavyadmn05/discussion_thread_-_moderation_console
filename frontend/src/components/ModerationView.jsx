@@ -23,6 +23,7 @@ function Why({ item }) {
 export default function ModerationView({ hidden }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +44,19 @@ export default function ModerationView({ hidden }) {
     const t = setInterval(load, 15000);
     return () => clearInterval(t);
   }, [load, hidden]);
+
+  const act = async (id, action) => {
+    setBusyId(id);
+    try {
+      await api.moderate(id, action);
+      setItems((prev) => prev.filter((i) => i.id !== id));
+    } catch (err) {
+      setError(err.message);
+      load();
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <section className="queue" hidden={hidden} aria-label="Moderation queue">
@@ -74,6 +88,14 @@ export default function ModerationView({ hidden }) {
               <p className="comment-body">{item.body}</p>
             </div>
             <Why item={item} />
+            <div className="queue-actions">
+              <button className="btn btn-primary" disabled={busyId === item.id} onClick={() => act(item.id, "approve")}>
+                Keep it
+              </button>
+              <button className="btn btn-danger" disabled={busyId === item.id} onClick={() => act(item.id, "remove")}>
+                Remove it
+              </button>
+            </div>
           </li>
         ))}
       </ol>

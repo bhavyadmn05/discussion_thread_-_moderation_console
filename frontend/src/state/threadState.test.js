@@ -80,4 +80,23 @@ describe("threadReducer", () => {
     expect(state.byId[parent.id].reply_count).toBe(1);
     expect(state.lists[parent.id].ids).toEqual([reply.id]);
   });
+
+  it("applies a moderation update in place and keeps the replies", () => {
+    const parent = comment({ reply_count: 1 });
+    const reply = comment({ parent_id: parent.id });
+    let state = reset([{ ...parent, replies: page([reply]) }]);
+    state = threadReducer(state, {
+      type: "updated",
+      comment: { ...parent, status: "removed", body: null, author_name: null },
+    });
+
+    expect(state.byId[parent.id].status).toBe("removed");
+    expect(state.byId[parent.id].body).toBeNull();
+    expect(state.lists[parent.id].ids).toEqual([reply.id]);
+  });
+
+  it("ignores an update for a comment it has never loaded", () => {
+    const state = reset([comment()]);
+    expect(threadReducer(state, { type: "updated", comment: comment() })).toBe(state);
+  });
 });

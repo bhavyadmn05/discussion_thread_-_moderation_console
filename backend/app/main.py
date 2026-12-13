@@ -198,5 +198,17 @@ def _register_routes(app: FastAPI) -> None:
     async def moderation_queue():
         return {"items": store.list_queue(app.state.conn)}
 
+    @app.post("/api/moderation/comments/{comment_id}/{action}", dependencies=[Depends(require_moderator)])
+    async def moderate(comment_id: int, action: str):
+        if action not in ("approve", "remove"):
+            raise HTTPException(404, "unknown action")
+        try:
+            row = store.moderate(app.state.conn, comment_id, action)
+        except store.NotFound as exc:
+            raise HTTPException(404, str(exc))
+        except store.Conflict as exc:
+            raise HTTPException(409, str(exc))
+        return store.public_view(row)
+
 
 app = create_app()

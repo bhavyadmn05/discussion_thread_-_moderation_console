@@ -52,7 +52,7 @@ function ReportForm({ commentId, onDone }) {
 }
 
 export default function Comment({ id, depth, ctx }) {
-  const { state, threadId, loadReplies, onPosted } = ctx;
+  const { state, threadId, isModerator, loadReplies, onPosted, onModerate } = ctx;
   const c = state.byId[id];
   const list = state.lists[id];
   const [mode, setMode] = useState(null); // "reply" | "report" | null
@@ -60,6 +60,7 @@ export default function Comment({ id, depth, ctx }) {
   const [error, setError] = useState("");
 
   if (!c) return null;
+  const visible = c.status === "visible";
 
   const load = async () => {
     setLoading(true);
@@ -78,22 +79,30 @@ export default function Comment({ id, depth, ctx }) {
 
   return (
     <li className={`comment depth-${Math.min(depth, 6)}`}>
-      <article className="comment-card" aria-label={`Comment ${id}`}>
+      <article className={visible ? "comment-card" : "comment-card comment-hidden"} aria-label={`Comment ${id}`}>
         <header className="comment-meta">
-          <span className="author">{c.author_name || "Anonymous"}</span>
+          <span className="author">{c.status === "removed" ? "Removed" : c.author_name || "Anonymous"}</span>
           <time dateTime={new Date(c.created_at / 1000).toISOString()}>{timeAgo(c.created_at)}</time>
         </header>
 
-        <p className="comment-body">{c.body}</p>
+        {visible && <p className="comment-body">{c.body}</p>}
+        {c.status === "removed" && <p className="comment-body placeholder">[removed] This comment was removed by a moderator.</p>}
 
-        <div className="comment-actions">
-          <button className="link-btn" onClick={() => setMode(mode === "reply" ? null : "reply")}>
-            Reply
-          </button>
-          <button className="link-btn" onClick={() => setMode(mode === "report" ? null : "report")}>
-            Report
-          </button>
-        </div>
+        {visible && (
+          <div className="comment-actions">
+            <button className="link-btn" onClick={() => setMode(mode === "reply" ? null : "reply")}>
+              Reply
+            </button>
+            <button className="link-btn" onClick={() => setMode(mode === "report" ? null : "report")}>
+              Report
+            </button>
+            {isModerator && (
+              <button className="link-btn link-danger" onClick={() => onModerate(id, "remove")}>
+                Remove
+              </button>
+            )}
+          </div>
+        )}
 
         {mode === "reply" && (
           <Composer

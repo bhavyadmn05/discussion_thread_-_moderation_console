@@ -59,6 +59,12 @@ export function threadReducer(state, action) {
       return { ...state, byId, lists };
     }
 
+    case "updated": {
+      const c = action.comment;
+      if (!state.byId[c.id]) return state;
+      return { ...state, byId: { ...state.byId, [c.id]: { ...state.byId[c.id], ...c } } };
+    }
+
     default:
       return state;
   }

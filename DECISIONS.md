@@ -2,6 +2,16 @@
 
 Running notes on the design calls I made while building: what I chose, why, what I rejected and what it costs.
 
+## 1. Removing a comment that has replies
+
+Removal is a status change, not a delete. The comment becomes `[removed] This comment was removed by a moderator.` with the author hidden. Its replies stay and still load beneath it, and nobody can reply to a removed comment (409).
+
+I rejected the alternatives. Deleting the replies with the parent punishes people who did nothing wrong, and one bad comment could wipe out a whole conversation. Leaving the replies orphaned shows readers answers to a question that is no longer there, with no sign that anything was taken down, and the orphans need a new place in the tree. The placeholder keeps the tree's shape, keeps the replies readable and shows that a moderator acted. I wrote "[removed]" and not "[deleted]" because the author did not delete it.
+
+The original text stays in the database for the audit trail, but `public_view()` in `store.py` blanks the body unless the status is `visible` and hides the author once a comment is removed. Every public endpoint and live event goes through that one function, so removed text cannot leak.
+
+Cost: removed text is kept. A real product would need a retention policy and a hard-delete path.
+
 ## 2. Rate limiting
 
 With no login, I check two keys. A client ID, created once by the browser in `localStorage` and sent as `X-Client-Id`, is the closest thing to "one person". The IP address is the backstop, because a client ID is easy to reset.
