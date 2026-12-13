@@ -1,15 +1,15 @@
 # Technical walkthrough
 
-This document explains how the code works and points to the file and function behind each job. Read it next to the code. The reasoning behind each choice is in [DECISIONS.md](../DECISIONS.md), and setup is in [README.md](../README.md).
+This document explains how the code works and points to the file and function behind each job. Read it next to the code. The reasoning behind each choice is in [DECISIONS.md](DECISIONS.md), and setup is in [README.md](README.md).
 
 References look like `backend/app/store.py: list_page()`, with paths from the project root.
 
-## Architecture
+## 1. Architecture
 
-p align="center">
-<img src="docs/architecture.png" width="500">
-
+<p align="center">
+  <img src="docs/architecture.png" width="500" alt="Architecture diagram">
 </p>
+
 The backend uses Python, FastAPI, SQLite through the built-in `sqlite3`, `httpx` for calling Gemini, and `uvicorn` as the server.
 
 - FastAPI serves HTTP and WebSockets from one async app and validates requests with Pydantic.
@@ -24,7 +24,7 @@ The only external API is Google Gemini (`generateContent`), and it is called onl
 
 - Every HTTP call goes through `frontend/src/api.js: request()`. It adds `X-Client-Id`, a random ID created once and kept in `localStorage` by `loadClientId()`. For moderator calls it also adds `X-Role: moderator`. Error responses become an `ApiError` carrying the status and `retryAfter`.
 - Live updates arrive over one WebSocket per open thread, managed by `frontend/src/hooks/useThreadSocket.js: useThreadSocket()`.
-- In development, Vite proxies `/api` and `/ws` to port 8000 (`frontend/vite.config.js`), so the browser sees one origin. In production the backend serves the built frontend itself, through the `StaticFiles` mount at the end of `backend/app/main.py: create_app()`.
+- In development, Vite proxies `/api` and `/ws` to port 8000 (`frontend/vite.config.js`), so the browser sees one origin.
 
 ### Folder structure
 
@@ -38,18 +38,15 @@ backend/
     hub.py         Hub and Viewer: pushes events to connected WebSockets
     ai.py          GeminiChecker (real) and HeuristicChecker (offline stand-in)
     config.py      Settings, read from environment variables / .env
-  tests/           pytest suite (28 tests)
+  tests/           pytest suite (31 tests)
   seed.py          Sample data for a populated first run
-  requirements.txt, .env.example, pytest.ini
 frontend/
   src/
-    main.jsx                      Entry point
     App.jsx                       Header, "Viewing as" switch, Discussion / Review queue tabs
     api.js                        HTTP client
-    styles.css
     components/
       ThreadView.jsx              Loads a thread, applies live events, "Load more comments"
-      Comment.jsx                 One comment, its actions, and its replies (renders itself recursively)
+      Comment.jsx                 One comment, its actions, and its replies (recursive)
       Composer.jsx                Post / reply form, character counter, rate-limit countdown
       ModerationView.jsx          Review queue with Keep / Remove
     hooks/
@@ -58,10 +55,9 @@ frontend/
     state/
       threadState.js              Reducer holding the thread's comments
       threadState.test.js         Vitest tests for the reducer
-  vite.config.js, index.html, package.json
-docs/WALKTHROUGH.md              This file
-.github/workflows/               GitHub Action that runs the backend and frontend tests
-PLAN.md, DECISIONS.md, README.md
+docs/                             Diagrams
+.github/workflows/                GitHub Action that runs the tests
+PLAN.md, DECISIONS.md, README.md, WALKTHROUGH.md
 ```
 
 ### Life of a posted comment
@@ -81,17 +77,17 @@ PLAN.md, DECISIONS.md, README.md
 
 `comments` holds one row per comment.
 
-| Column                                                                 | Meaning                                                                           |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `id`                                                                   | Primary key                                                                       |
-| `thread_id`                                                            | The discussion it belongs to, for example `general`                               |
-| `parent_id`                                                            | The comment it replies to, or `NULL` at the top level. References `comments(id)`  |
-| `author_name`, `client_id`, `body`, `created_at`                       | Content and author. `created_at` is in microseconds                               |
-| `status`                                                               | `visible`, `pending_review` (hidden by the AI) or `removed`                       |
-| `ai_status`                                                            | `pending` (not checked yet), `clean`, `flagged` or `unchecked` (the check failed) |
-| `ai_score`, `ai_categories`, `ai_reason`, `ai_provider`, `ai_attempts` | The AI result                                                                     |
-| `queue_state`, `queued_at`                                             | `open`, `resolved` or `NULL`. This is the moderation queue                        |
-| `moderation_action`, `moderated_at`                                    | `approved` or `removed`, once a moderator acts                                    |
+| Column | Meaning |
+| --- | --- |
+| `id` | Primary key |
+| `thread_id` | The discussion it belongs to, for example `general` |
+| `parent_id` | The comment it replies to, or `NULL` at the top level. References `comments(id)` |
+| `author_name`, `client_id`, `body`, `created_at` | Content and author. `created_at` is in microseconds |
+| `status` | `visible`, `pending_review` (hidden by the AI) or `removed` |
+| `ai_status` | `pending` (not checked yet), `clean`, `flagged` or `unchecked` (the check failed) |
+| `ai_score`, `ai_categories`, `ai_reason`, `ai_provider`, `ai_attempts` | The AI result |
+| `queue_state`, `queued_at` | `open`, `resolved` or `NULL`. This is the moderation queue |
+| `moderation_action`, `moderated_at` | `approved` or `removed`, once a moderator acts |
 
 `CHECK` constraints reject invalid values for `status`, `ai_status`, `queue_state` and `moderation_action`.
 
@@ -99,7 +95,7 @@ PLAN.md, DECISIONS.md, README.md
 
 `thread_events` holds one row per change that viewers need to see: `id` (only ever increases), `thread_id`, `type`, `comment_id`, `payload` (JSON) and `created_at`.
 
-`comments.parent_id` and `reports.comment_id` both point to `comments.id`, and `thread_events.comment_id` names the comment an event is about. Foreign keys are enforced (`PRAGMA foreign_keys = ON` in `db.py: connect()`).
+Foreign keys are enforced (`PRAGMA foreign_keys = ON` in `db.py: connect()`).
 
 Three indexes support the main queries:
 
@@ -113,7 +109,7 @@ Three indexes support the main queries:
 
 Each comment stores only its `parent_id` (an adjacency list). A reply to a reply is a row whose `parent_id` is another reply, so depth has no limit and needs no schema change. The tree is never loaded whole. Each request asks for the children of one comment.
 
-On screen, `frontend/src/components/Comment.jsx: Comment` renders a comment and then a `Comment` for each loaded child, so the UI recurses the same way. Indentation stops growing after 6 levels (`styles.css`, `.depth-6`) so deep threads stay readable on a phone, and the reply line still shows the structure.
+On screen, `frontend/src/components/Comment.jsx: Comment` renders a comment and then a `Comment` for each loaded child, so the UI recurses the same way. Indentation stops growing after 6 levels (`styles.css`, `.depth-6`) so deep threads stay readable on a phone.
 
 ### Cursor pagination
 
@@ -309,129 +305,38 @@ This also survives a server restart, because the events are in the `thread_event
 ## 6. Testing
 
 ```bash
-cd backend
-# activate the virtualenv first (see README)
-pytest            # or: pytest -v   to list every test by name
-
-cd frontend
-npm test          # Vitest, the thread state reducer
+cd backend && pytest
+cd frontend && npm test
 ```
 
-The same commands run on every push through the GitHub Action in `.github/workflows/tests.yml`.
+The same commands run on every push through `.github/workflows/tests.yml`.
 
-Each backend test uses a temporary database and a fake AI checker (`tests/conftest.py: FakeChecker`), so no API key or network is needed. `conftest.py` sets test limits of 8 posts per IP and 2 AI attempts.
+**Backend (31 tests, pytest).** Each test uses a temporary database and a fake AI checker (`tests/conftest.py: FakeChecker`), so no API key or network is needed. The files cover:
 
-### What each test covers
+- `test_comments.py`: posting and replying 8 levels deep, input validation, unknown parents, and pagination with no gaps or duplicates while new comments arrive
+- `test_rate_limit.py`: the 429 and `Retry-After` response, a burst of 10 parallel posts of which exactly 5 succeed, per-client and per-IP limits, failed posts not counting, the sliding window with a fake clock, and `X-Forwarded-For` handling
+- `test_moderation.py`: moderator-only endpoints, removal placeholders with replies kept, report de-duplication, one queue entry per comment, AI flag, AI failure and a late AI result not overriding a moderator
+- `test_live_updates.py`: live delivery of comments and moderation actions, replay after a reconnect and after a restart, `resync` when too far behind, and thread isolation
+- `test_seed.py`: the sample data script
 
-`tests/test_comments.py` covers comments and pagination.
+**Frontend (8 tests, Vitest).** `threadState.test.js` covers the reducer: reply previews, no duplicate comments when pages overlap, live comments held back while older pages are unloaded, your own post shown at once, a reply counted once when it arrives twice, and moderation updates applied in place.
 
-| Test                                                  | Checks                                                                                                         |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `test_post_and_reply_at_any_depth`                    | Builds a chain 8 levels deep and reads each level back                                                         |
-| `test_blank_and_too_long_comments_are_rejected`       | Whitespace-only and 2,001-character comments return 422                                                        |
-| `test_missing_client_id_is_rejected`                  | Posting without `X-Client-Id` returns 400                                                                      |
-| `test_reply_to_unknown_or_other_thread_parent`        | Replying to a missing parent, or to one in another thread, returns 404                                         |
-| `test_top_level_pagination_has_no_gaps_or_duplicates` | Pages through 3 at a time while a new comment arrives mid-scroll. Every comment appears exactly once, in order |
-| `test_invalid_cursor`                                 | A garbage cursor returns 400                                                                                   |
-| `test_reply_preview_and_load_more`                    | The first 3 replies come with the parent, and the rest load with the cursor, ending with `next_cursor = null`  |
-
-`tests/test_rate_limit.py` covers the limiter.
-
-| Test                                             | Checks                                                                                                                 |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `test_client_limit_returns_429_with_retry_after` | The 6th post in a window gets 429, a `Retry-After` header matching `retry_after`, and a message                        |
-| `test_parallel_burst_lets_only_five_through`     | 10 posts sent at the same moment from one client: exactly 5 succeed, 5 get 429, and 5 comments are stored              |
-| `test_other_clients_are_not_affected`            | One client hitting the limit does not block another                                                                    |
-| `test_ip_limit_stops_rotating_client_ids`        | A new client ID on every post still hits the per-IP limit                                                              |
-| `test_failed_posts_do_not_use_up_the_limit`      | 6 failed posts (404), then a successful one is still allowed                                                           |
-| `test_sliding_window_has_no_edge_burst`          | With a fake clock, no burst is allowed at the window edge, and the limit frees up exactly when the oldest post expires |
-
-`tests/test_moderation.py` covers reports, the queue and the AI paths.
-
-| Test                                                                | Checks                                                                                                                                                                                  |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test_moderator_endpoints_need_moderator_view`                      | Queue and remove return 403 without `X-Role: moderator`                                                                                                                                 |
-| `test_removed_comment_becomes_placeholder_and_replies_stay`         | After removal the status is removed, body and author are hidden, and the reply still loads with its text. Replying to the removed comment and removing it again both return 409         |
-| `test_reports_are_deduplicated_and_queue_has_one_entry_per_comment` | The same reporter twice returns 409. Two reporters give one queue entry with `report_count` 2 and both reasons. Reports alone do not hide the comment                                   |
-| `test_approve_resolves_and_a_new_report_reopens`                    | Approve empties the queue, and a new reporter puts the comment back                                                                                                                     |
-| `test_ai_flag_hides_comment_and_queues_it`                          | The comment is published as visible, then the AI flags it. It becomes `pending_review`, is queued with score and categories, is hidden from readers, and approve makes it visible again |
-| `test_clean_comment_is_not_queued`                                  | A clean result keeps it visible and out of the queue                                                                                                                                    |
-| `test_ai_failure_keeps_comment_visible_and_queues_it_unchecked`     | The checker always fails: 2 attempts, `unchecked`, still visible, queued                                                                                                                |
-| `test_late_ai_flag_does_not_override_a_moderator`                   | A moderator approves, then a high AI score arrives, and the comment stays visible                                                                                                       |
-
-`tests/test_live_updates.py` covers the WebSocket.
-
-| Test                                           | Checks                                                                                   |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `test_new_comments_are_pushed_live`            | A connected socket receives `comment_created` with a higher event ID                     |
-| `test_moderation_actions_are_pushed_live`      | Removal sends `comment_updated` with the body hidden, then `queue_changed`               |
-| `test_reconnecting_viewer_catches_up_in_order` | Events made while disconnected are replayed after `?since=`, in order, ending at `ready` |
-| `test_events_survive_a_backend_restart`        | A new app instance on the same database replays events from before the restart           |
-| `test_too_far_behind_gets_resync`              | With the replay limit at 3 and 5 missed events, the server sends `resync`                |
-| `test_threads_are_isolated`                    | A viewer of one thread does not receive another thread's events                          |
-
-`tests/test_seed.py` covers the sample data.
-
-| Test                                                      | Checks                                                                                                                                                                       |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test_seed_fills_every_ui_state_and_refuses_to_run_twice` | `seed.py` produces visible, removed and held comments, a second page of top-level comments and two queue entries. A second run refuses, and none of the samples go to the AI |
-
-`frontend/src/state/threadState.test.js` covers the thread state reducer, with Vitest.
-
-| Test                                                 | Checks                                                                                                 |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| loads the first page and the reply previews          | Reply previews that come with a page are stored under their parent, with their own cursor              |
-| never shows a comment twice                          | A page that overlaps what is loaded adds only the new comments                                         |
-| appends a live comment when the list is fully loaded | Someone else's new comment appears at the end                                                          |
-| holds back someone else's live comment               | While older pages are unloaded, a live comment is not placed out of order and comes with the next page |
-| shows your own post at once                          | Your own post appears immediately, even then                                                           |
-| counts a reply once                                  | A reply arriving from both the POST response and the live feed raises `reply_count` by one             |
-| applies a moderation update in place                 | A removal changes the status and hides the body, and the replies stay                                  |
-| ignores an update for an unknown comment             | The state is returned unchanged                                                                        |
-
-### Checked by hand
-
-I used two browser windows to check posting, replying and live delivery. I also checked a link-spam comment being hidden by the checker within seconds, the review queue showing the reason, Keep and Remove, the `[removed]` marker with replies kept, the duplicate-report message, the rate-limit countdown, and "Load N more replies". I stopped and restarted the backend and watched the badge go from Reconnecting to Live with new posts arriving. I also checked a narrow phone-sized layout.
-
-I tested the real Gemini integration by hand with a normal opinion, rude but fair criticism, link spam, abuse and a prompt-injection attempt. The results are in section 4 of DECISIONS.md. The automated tests use the fake checker.
-
-### Known limitations
-
-I know of no open bugs in the paths covered by the tests and the manual checks above. These are the limitations:
-
-- The frontend tests cover the state reducer only. The components were checked by hand in the browser.
-- Rate limits and live connections are in memory, so the backend must run as a single process. Rate limits reset on restart.
-- The `thread_events` table is never pruned. That is fine at this scale, and a real deployment would delete events older than a few days.
-- "Just now" timestamps update only when the page re-renders.
-- The review queue updates live for the thread you have open and every 15 seconds for other threads.
+**Checked by hand.** I used two browser windows to check live updates, the review queue, the `[removed]` marker, the rate-limit countdown, a backend restart and a phone-sized layout. I also tested the real Gemini integration with a normal opinion, rude but fair criticism, link spam, abuse and a prompt-injection attempt. The results are in section 4 of DECISIONS.md.
 
 ---
 
-## 7. Setup and configuration
+## 7. Setup and handover
 
-Full setup steps, the environment variable table and the deployment options are in [README.md](../README.md).
-
-The database is a SQLite file created automatically on first start at `DB_PATH` (by default `backend/data.db` when run from `backend/`). Nothing needs installing or migrating. To start fresh, stop the backend and delete the file. To start with sample data, run `python seed.py` from `backend/`.
-
-Every environment variable has a working default, and the only one you normally set is `GEMINI_API_KEY`. The key is read only by `config.py: Settings` and sent only in the `x-goog-api-key` header to Google. It never reaches the browser. `backend/.env` is in `.gitignore`, so the key is never committed.
-
-The project depends on no hosted services, no keys of mine and no hardcoded paths. The only account you need is your own Google account, to create a Gemini key.
-
----
-
-## 8. Handover notes
-
-The repository has one branch, `main`, with its full commit history. Run `git log` to see it. There are no secrets in the code: `.env` files are git-ignored, and only `.env.example` files with empty values are committed.
+Setup steps are in [README.md](README.md), and every setting with its default is in `backend/.env.example`. The database is a SQLite file created automatically on first start. To start fresh, stop the backend and delete it. The Gemini key is read only by `config.py: Settings` and sent only to Google in the `x-goog-api-key` header. It never reaches the browser, and `.env` is git-ignored.
 
 ### Simplified or not production-ready
 
-| Part                                                                         | Status                                                                                                                   |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Role switch (`X-Role` header)                                                | Simplified on purpose. It is not security, and anyone can switch. Real auth would replace `main.py: require_moderator()` |
-| `HeuristicChecker`                                                           | A stand-in used only when no Gemini key is set. It applies keyword and link-count rules and is not real moderation       |
-| `FakeChecker` in tests                                                       | A mock used only by the tests                                                                                            |
-| Client ID in `localStorage`                                                  | Simplified identity that is easy to reset, which is why the IP limit exists                                              |
-| In-memory rate limits and live hub                                           | Single process only. Running several servers would need Redis or similar                                                 |
-| SQLite                                                                       | Fine for one server and modest traffic. Move to Postgres for scale                                                       |
-| `thread_events` growth and removed-text retention                            | There is no cleanup or hard-delete path                                                                                  |
-| Everything else (data model, pagination, moderation flow, events, reconnect) | Built as designed and covered by tests                                                                                   |
+| Part | Status |
+| --- | --- |
+| Role switch (`X-Role` header) | Simplified on purpose. It is not security, and anyone can switch. Real auth would replace `main.py: require_moderator()` |
+| `HeuristicChecker` | A stand-in used only when no Gemini key is set. It applies keyword and link-count rules and is not real moderation |
+| Client ID in `localStorage` | Simplified identity that is easy to reset, which is why the IP limit exists |
+| In-memory rate limits and live hub | Single process only. Running several servers would need Redis or similar. Rate limits reset on restart |
+| SQLite | Fine for one server and modest traffic. Move to Postgres for scale |
+| `thread_events` growth and removed-text retention | There is no cleanup or hard-delete path |
+| Frontend tests | They cover the state reducer only. The components were checked by hand |
