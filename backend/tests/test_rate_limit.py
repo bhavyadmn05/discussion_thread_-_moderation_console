@@ -1,5 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 
+from fastapi.testclient import TestClient
+
+from app.main import create_app
 from app.ratelimit import SlidingWindowLimiter
 from conftest import post
 
@@ -57,3 +60,40 @@ def test_sliding_window_has_no_edge_burst():
     assert limiter.retry_after("k") == 0.5
     now[0] = 60
     assert limiter.retry_after("k") == 0  # the t=0 hit has left the window
+
+
+def test_forged_forwarded_for_does_not_dodge_the_ip_limit(settings, checker):
+    # Behind one trusted proxy the real address is the LAST entry. A client that
+    # invents earlier entries (and a new client ID each time) is still one IP.
+    settings.trust_proxy = True
+    with TestClient(create_app(settings, checker=checker)) as c:
+        codes = []
+        for i in range(9):
+            r = c.post(
+                "/api/threads/general/comments",
+                json={"body": f"m{i}"},
+                headers={"X-Client-Id": f"forger-{i:04d}", "X-Forwarded-For": f"10.0.{i}.1, 203.0.113.7"},
+            )
+            codes.append(r.status_code)
+        assert codes[:8] == [201] * 8
+        assert codes[8] == 429
+        # A different real address (as seen by the proxy) is not affected.
+        other = c.post(
+            "/api/threads/general/comments",
+            json={"body": "hello"},
+            headers={"X-Client-Id": "someone-else-1", "X-Forwarded-For": "203.0.113.8"},
+        )
+        assert other.status_code == 201
+
+
+def test_forwarded_for_is_ignored_when_proxy_is_not_trusted(settings, checker):
+    with TestClient(create_app(settings, checker=checker)) as c:  # trust_proxy defaults to false
+        codes = [
+            c.post(
+                "/api/threads/general/comments",
+                json={"body": f"m{i}"},
+                headers={"X-Client-Id": f"forger-{i:04d}", "X-Forwarded-For": f"10.0.{i}.1"},
+            ).status_code
+            for i in range(9)
+        ]
+        assert codes[8] == 429

@@ -184,7 +184,10 @@ def client_ip(request: Request) -> str:
     if settings.trust_proxy:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            # A proxy appends the address it saw to the END of the list. Earlier
+            # entries are whatever the client sent, so they can be forged; only
+            # the last one (added by our own proxy) can be trusted.
+            return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 

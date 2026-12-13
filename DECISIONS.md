@@ -23,7 +23,7 @@ Going over returns `429` with a `Retry-After` header and `{message, retry_after}
 - A fixed window would allow 5 posts at 0:59 and 5 more at 1:00. The sliding window does not, and a test covers it.
 - Only successful posts count, so a failed post does not use up the allowance. In `post_comment()` the order is `retry_after()`, then `create_comment()`, then `record()` once the insert has succeeded.
 - Those three steps are synchronous with no `await` between them, so on one event loop parallel requests cannot interleave. Ten parallel posts from one client let exactly 5 through, and a test fires 10 at once.
-- `X-Forwarded-For` is ignored unless `TRUST_PROXY=true`, so a fake header cannot skip the IP limit.
+- `X-Forwarded-For` is ignored unless `TRUST_PROXY=true`, so a fake header cannot skip the IP limit. When it is on, only the last entry is used, because that is the one our own proxy appended. Entries before it come from the client and can be forged. Without the setting, a host that puts every user behind one proxy address would make all visitors share one limit.
 - IPs stay in memory and are never written to the database.
 
 Cost: the counters live in the process. A restart resets them and two servers would not share them, which would mean moving to Redis. The limiter is one small class, so that swap is contained. Someone who rotates both IPs and client IDs gets past it, and stopping that needs accounts.
@@ -79,6 +79,6 @@ I did not hold every comment until the AI answers, because posting would feel br
 
 ## How I built it
 
-I used Claude Code, powered by Anthropic's Claude Opus model, and Claude in chat as assistants. They wrote much of the code and the first drafts of these documents from my instructions. I set the scope in `PLAN.md`, made the design decisions recorded here, reviewed the generated code, ran the automated tests, and tested the app by hand in two browser windows. I also checked the Gemini integration with a real API key.
+I used Anthropic's Claude Sonnet 5.5 through its regular chat interface on the free plan as an AI assistant. It generated much of the code and the initial drafts of these documents based on my instructions. I defined the project scope in `PLAN.md`, made the design decisions recorded here `DECISIONS.md`, reviewed the generated code, ran the automated tests, and manually tested the application using two browser windows. I also verified the Gemini integration using a real API key.
 
 One issue occurred during development and was subsequently fixed. The initial Gemini model was too slow and frequently overloaded, causing comments to time out and be marked as `unchecked`. I investigated the latency, switched to a more suitable model and increased the timeout (Section 4).

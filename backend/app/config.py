@@ -34,7 +34,8 @@ class Settings:
     report_client_window: float = field(default_factory=lambda: float(_env("REPORT_CLIENT_WINDOW", "60")))
 
     # Only enable behind a reverse proxy you control, otherwise clients can
-    # spoof X-Forwarded-For and dodge the IP limit.
+    # spoof X-Forwarded-For and dodge the IP limit. With one trusted proxy in
+    # front, the last X-Forwarded-For entry is the real client address.
     trust_proxy: bool = field(default_factory=lambda: _env("TRUST_PROXY", "false").lower() == "true")
 
     # Fill an empty "general" thread with sample comments at startup (for demos

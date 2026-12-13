@@ -100,7 +100,7 @@ cd frontend
 npm test
 ```
 
-The 28 backend tests cover:
+The 31 backend tests cover:
 
 - nesting and pagination, including no gaps or duplicates while new comments arrive
 - both rate limits, the sliding window, and a burst of 10 parallel posts of which exactly 5 succeed
@@ -140,7 +140,7 @@ All settings live in `backend/.env` (see `backend/.env.example`) and all are opt
 | `RATE_CLIENT_LIMIT` / `RATE_CLIENT_WINDOW`     | `5` / `60`              | Posts per client ID per window, in seconds                                   |
 | `RATE_IP_LIMIT` / `RATE_IP_WINDOW`             | `20` / `60`             | Posts per IP per window, in seconds                                          |
 | `REPORT_CLIENT_LIMIT` / `REPORT_CLIENT_WINDOW` | `10` / `60`             | Reports per client ID per window                                             |
-| `TRUST_PROXY`                                  | `false`                 | Read the client IP from `X-Forwarded-For`. Enable only behind your own proxy |
+| `TRUST_PROXY`                                  | `false`                 | Read the client IP from the last `X-Forwarded-For` entry. Enable it behind a hosting proxy (Render, Railway, ...), otherwise every visitor shares the proxy's IP and its limit |
 | `CORS_ORIGINS`                                 | `http://localhost:5173` | Comma-separated browser origins allowed to call the API                      |
 | `SEED_ON_START`                                | `false`                 | Add the sample comments to an empty `general` thread at startup. For demos on hosts with no shell |
 | `MAX_REPLAY_EVENTS`                            | `500`                   | A reconnecting client further behind than this reloads instead of replaying  |
@@ -202,6 +202,6 @@ Deployment is outside the brief, so only the essentials are listed here. The app
 
 - Run exactly one worker, for example `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1`.
 - Put the database on a persistent disk and point `DB_PATH` at it, or it resets on every deploy.
-- Set `GEMINI_API_KEY`, and set `TRUST_PROXY=true` only when running behind your own reverse proxy.
+- Set `GEMINI_API_KEY`. Set `TRUST_PROXY=true` when running behind a hosting proxy (one proxy hop), otherwise all visitors share one IP address and one rate limit. Leave it `false` when the app is reachable directly.
 - A reverse proxy must pass WebSocket upgrades through, and keep long-lived connections open.
 - If the frontend is hosted on a different domain, set `VITE_API_BASE` to the backend URL before building and add the frontend's URL to `CORS_ORIGINS`.
